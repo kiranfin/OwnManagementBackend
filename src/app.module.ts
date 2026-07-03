@@ -5,6 +5,7 @@ import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HouseholdModule } from "./household/household.module";
 import { HealthController } from "./health/health.controller";
+import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
 import { PrismaModule } from "./prisma/prisma.module";
 import { TodosModule } from "./todos/todos.module";
@@ -20,6 +21,7 @@ import { TodosModule } from "./todos/todos.module";
     CategoriesModule,
     DashboardModule,
     HouseholdModule,
+    NotesModule,
     PrismaModule,
     TodosModule
   ],

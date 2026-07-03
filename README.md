@@ -76,3 +76,37 @@ PATCH /api/household/:id/complete
 ```
 
 Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, and `CUSTOM_INTERVAL` recurrence. Completing a task sets `lastCompletedAt` and calculates the next `nextDueAt`.
+
+## Notes
+
+```http
+GET /api/notes
+GET /api/notes/:id
+POST /api/notes
+PATCH /api/notes/:id
+DELETE /api/notes/:id
+PATCH /api/notes/:id/pin
+PATCH /api/notes/:id/unpin
+```
+
+`GET /api/notes` supports `search` and `tag` query filters. Pinned notes appear in `GET /api/dashboard/today`.
+
+Note `content` is stored as Markdown, so clients can render headings, lists, checklists, code blocks, blockquotes, links, tables, and image URLs.
+
+```md
+# Uni Mitschrift
+
+## Mathe
+
+- Blatt 3 abgeben
+- [ ] Definitionen wiederholen
+
+| Thema | Status |
+| --- | --- |
+| Lineare Algebra | offen |
+| Analysis | erledigt |
+
+![Tafelbild](https://example.com/tafelbild.jpg)
+```
+
+Uploaded images should be added later through a dedicated attachment/file module. Until then, notes can reference external image URLs in Markdown.
