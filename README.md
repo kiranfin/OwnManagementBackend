@@ -30,3 +30,36 @@ GET /api/auth/me
 ```txt
 Authorization: Bearer <accessToken>
 ```
+
+## Categories
+
+```http
+GET /api/categories
+POST /api/categories
+PATCH /api/categories/:id
+DELETE /api/categories/:id
+```
+
+All category endpoints require an access token.
+
+## Todos
+
+```http
+GET /api/todos
+GET /api/todos/:id
+POST /api/todos
+PATCH /api/todos/:id
+DELETE /api/todos/:id
+PATCH /api/todos/:id/complete
+PATCH /api/todos/:id/reopen
+```
+
+`GET /api/todos` supports `status`, `area`, `priorityLane`, `categoryId`, `from`, and `to` query filters.
+
+## Dashboard
+
+```http
+GET /api/dashboard/today
+```
+
+The Today dashboard requires an access token and returns grouped todos, household placeholders, shopping preview, pinned notes, and integration placeholders.
