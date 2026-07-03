@@ -1,0 +1,150 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  passwordHash   String
+  displayName    String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  todos          Todo[]
+  categories     Category[]
+  householdTasks HouseholdTask[]
+  notes          Note[]
+  shoppingLists  ShoppingList[]
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  color     String?
+  icon      String?
+  area      Area     @default(PERSONAL)
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  todos     Todo[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Todo {
+  id              String       @id @default(cuid())
+  title           String
+  description     String?
+  status          TodoStatus   @default(OPEN)
+  priorityLane    PriorityLane @default(SIDE)
+  area            Area         @default(PERSONAL)
+  deadline        DateTime?
+  reminderAt      DateTime?
+  calendarEnabled Boolean      @default(false)
+  categoryId      String?
+  userId          String
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  completedAt     DateTime?
+
+  category        Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@index([userId, deadline])
+  @@index([categoryId])
+}
+
+model HouseholdTask {
+  id              String         @id @default(cuid())
+  title           String
+  description     String?
+  recurrenceType  RecurrenceType
+  interval        Int?
+  nextDueAt       DateTime?
+  lastCompletedAt DateTime?
+  reminderEnabled Boolean        @default(false)
+  reminderAt      DateTime?
+  userId          String
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, nextDueAt])
+}
+
+model Note {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  tags      String[]
+  pinned    Boolean  @default(false)
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, pinned])
+}
+
+model ShoppingList {
+  id        String         @id @default(cuid())
+  name      String
+  userId    String
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     ShoppingItem[]
+
+  @@index([userId])
+}
+
+model ShoppingItem {
+  id             String       @id @default(cuid())
+  name           String
+  quantity       String?
+  checked        Boolean      @default(false)
+  shoppingListId String
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  shoppingList   ShoppingList @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+
+  @@index([shoppingListId, checked])
+}
+
+enum TodoStatus {
+  OPEN
+  DONE
+  ARCHIVED
+}
+
+enum PriorityLane {
+  MAIN
+  SIDE
+  UNI_WORK
+}
+
+enum Area {
+  PERSONAL
+  UNI
+  WORK
+}
+
+enum RecurrenceType {
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM_INTERVAL
+}
