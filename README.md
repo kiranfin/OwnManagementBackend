@@ -110,3 +110,20 @@ Note `content` is stored as Markdown, so clients can render headings, lists, che
 ```
 
 Uploaded images should be added later through a dedicated attachment/file module. Until then, notes can reference external image URLs in Markdown.
+
+## Shopping
+
+```http
+GET /api/shopping-lists
+POST /api/shopping-lists
+GET /api/shopping-lists/:id
+PATCH /api/shopping-lists/:id
+DELETE /api/shopping-lists/:id
+POST /api/shopping-lists/:id/items
+PATCH /api/shopping-items/:id
+DELETE /api/shopping-items/:id
+PATCH /api/shopping-items/:id/check
+PATCH /api/shopping-items/:id/uncheck
+```
+
+Shopping lists and items require an access token. Open shopping items appear in the Today dashboard shopping preview.

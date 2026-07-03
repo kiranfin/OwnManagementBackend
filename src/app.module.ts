@@ -8,6 +8,7 @@ import { HealthController } from "./health/health.controller";
 import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
 
 @Module({
@@ -23,6 +24,7 @@ import { TodosModule } from "./todos/todos.module";
     HouseholdModule,
     NotesModule,
     PrismaModule,
+    ShoppingModule,
     TodosModule
   ],
   controllers: [HealthController]
