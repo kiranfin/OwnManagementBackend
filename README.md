@@ -14,3 +14,19 @@ pnpm --filter @own-management/backend start:dev
 ```
 
 The API uses the global prefix `/api`. The first endpoint is `GET /api/health`.
+
+## Auth
+
+```http
+POST /api/auth/register
+POST /api/auth/login
+POST /api/auth/refresh
+POST /api/auth/logout
+GET /api/auth/me
+```
+
+`/api/auth/logout` and `/api/auth/me` require an access token:
+
+```txt
+Authorization: Bearer <accessToken>
+```
