@@ -63,3 +63,16 @@ GET /api/dashboard/today
 ```
 
 The Today dashboard requires an access token and returns grouped todos, household placeholders, shopping preview, pinned notes, and integration placeholders.
+
+## Household
+
+```http
+GET /api/household
+GET /api/household/:id
+POST /api/household
+PATCH /api/household/:id
+DELETE /api/household/:id
+PATCH /api/household/:id/complete
+```
+
+Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, and `CUSTOM_INTERVAL` recurrence. Completing a task sets `lastCompletedAt` and calculates the next `nextDueAt`.
