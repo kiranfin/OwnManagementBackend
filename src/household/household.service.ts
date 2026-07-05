@@ -63,11 +63,16 @@ export class HouseholdService {
   async complete(userId: string, id: string) {
     const task = await this.ensureTaskExists(userId, id);
     const completedAt = new Date();
+    let nextDueAt = this.calculateNextDueAt(task.nextDueAt ?? completedAt, task.recurrenceType, task.interval);
+
+    while (nextDueAt <= completedAt) {
+      nextDueAt = this.calculateNextDueAt(nextDueAt, task.recurrenceType, task.interval);
+    }
 
     return this.prisma.householdTask.update({
       data: {
         lastCompletedAt: completedAt,
-        nextDueAt: this.calculateNextDueAt(completedAt, task.recurrenceType, task.interval)
+        nextDueAt
       },
       where: { id }
     });
