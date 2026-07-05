@@ -29,10 +29,6 @@ export class CreateTodoDto {
 
   @IsOptional()
   @IsDateString()
-  deadline?: string;
-
-  @IsOptional()
-  @IsDateString()
   reminderAt?: string;
 
   @IsOptional()

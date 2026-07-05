@@ -16,7 +16,7 @@ export class TodosService {
   findAll(userId: string, filters: TodoFiltersDto) {
     return this.prisma.todo.findMany({
       include: { category: true },
-      orderBy: [{ startAt: "asc" }, { deadline: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ startAt: "asc" }, { createdAt: "desc" }],
       where: this.buildWhere(userId, filters)
     });
   }
@@ -46,7 +46,6 @@ export class TodosService {
         area: dto.area,
         calendarEnabled: dto.calendarEnabled,
         categoryId: dto.categoryId,
-        deadline: this.toDate(dto.deadline),
         description: dto.description,
         endAt: this.toDate(dto.endAt),
         priorityLane: dto.priorityLane,
@@ -151,7 +150,7 @@ export class TodosService {
         gte: this.toFilterDate(filters.from),
         lte: this.toFilterDate(filters.to)
       };
-      where.OR = [{ startAt: range }, { deadline: range }];
+      where.startAt = range;
     }
 
     return where;
@@ -170,7 +169,6 @@ export class TodosService {
     if ("area" in dto) data.area = dto.area;
     if ("startAt" in dto) data.startAt = this.toDate(dto.startAt);
     if ("endAt" in dto) data.endAt = this.toDate(dto.endAt);
-    if ("deadline" in dto) data.deadline = this.toDate(dto.deadline);
     if ("reminderAt" in dto) data.reminderAt = this.toDate(dto.reminderAt);
     if ("calendarEnabled" in dto) data.calendarEnabled = dto.calendarEnabled;
     if ("categoryId" in dto) data.category = dto.categoryId ? { connect: { id: dto.categoryId } } : { disconnect: true };

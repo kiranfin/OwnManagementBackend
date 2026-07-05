@@ -49,7 +49,6 @@ model Todo {
   area            Area         @default(PERSONAL)
   startAt         DateTime?
   endAt           DateTime?
-  deadline        DateTime?
   reminderAt      DateTime?
   calendarEnabled Boolean      @default(false)
   categoryId      String?
@@ -63,7 +62,6 @@ model Todo {
 
   @@index([userId, status])
   @@index([userId, startAt])
-  @@index([userId, deadline])
   @@index([categoryId])
 }
 
