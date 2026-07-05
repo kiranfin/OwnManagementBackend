@@ -10,13 +10,14 @@ export class DashboardService {
 
   async getToday(userId: string) {
     const today = this.getTodayRange();
+    const now = new Date();
 
     const [openTodos, overdueTodos, dueTodayTodos, householdDueToday, householdOverdue, pinnedNotes, shoppingLists] =
       await Promise.all([
         this.findOpenTodos(userId),
         this.findOverdueTodos(userId, today.start),
         this.findDueTodayTodos(userId, today.start, today.end),
-        this.findHouseholdDueToday(userId, today.start, today.end),
+        this.findHouseholdDueToday(userId, today.start, now),
         this.findHouseholdOverdue(userId, today.start),
         this.findPinnedNotes(userId),
         this.findShoppingPreview(userId)
@@ -89,13 +90,13 @@ export class DashboardService {
     });
   }
 
-  private findHouseholdDueToday(userId: string, todayStart: Date, todayEnd: Date) {
+  private findHouseholdDueToday(userId: string, todayStart: Date, now: Date) {
     return this.prisma.householdTask.findMany({
       orderBy: [{ nextDueAt: "asc" }, { createdAt: "desc" }],
       where: {
         nextDueAt: {
           gte: todayStart,
-          lte: todayEnd
+          lte: now
         },
         userId
       }
