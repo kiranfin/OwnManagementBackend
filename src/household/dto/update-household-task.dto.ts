@@ -13,6 +13,11 @@ export class UpdateHouseholdTaskDto {
   description?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  icon?: string | null;
+
+  @IsOptional()
   @IsEnum(RecurrenceType)
   recurrenceType?: RecurrenceType;
 

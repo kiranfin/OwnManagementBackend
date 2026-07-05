@@ -11,6 +11,11 @@ export class CreateHouseholdTaskDto {
   @MaxLength(2000)
   description?: string;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  icon?: string;
+
   @IsEnum(RecurrenceType)
   recurrenceType!: RecurrenceType;
 
