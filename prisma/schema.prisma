@@ -68,6 +68,7 @@ model HouseholdTask {
   id              String         @id @default(cuid())
   title           String
   description     String?
+  icon            String?
   recurrenceType  RecurrenceType
   interval        Int?
   nextDueAt       DateTime?

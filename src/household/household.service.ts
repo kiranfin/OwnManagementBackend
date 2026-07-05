@@ -25,6 +25,7 @@ export class HouseholdService {
     return this.prisma.householdTask.create({
       data: {
         description: dto.description,
+        icon: dto.icon,
         interval: dto.interval,
         nextDueAt: this.toDate(dto.nextDueAt),
         recurrenceType: dto.recurrenceType,
@@ -121,6 +122,7 @@ export class HouseholdService {
 
     if (dto.title !== undefined) data.title = dto.title;
     if (dto.description !== undefined) data.description = dto.description;
+    if (dto.icon !== undefined) data.icon = dto.icon;
     if (dto.recurrenceType !== undefined) data.recurrenceType = dto.recurrenceType;
     if (dto.interval !== undefined) data.interval = dto.interval;
     if (dto.nextDueAt !== undefined) data.nextDueAt = this.toDate(dto.nextDueAt);
