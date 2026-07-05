@@ -55,7 +55,7 @@ export class DashboardService {
   private findOpenTodos(userId: string) {
     return this.prisma.todo.findMany({
       include: { category: true },
-      orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ startAt: "asc" }, { deadline: "asc" }, { createdAt: "desc" }],
       where: {
         status: TodoStatus.OPEN,
         userId
@@ -66,9 +66,9 @@ export class DashboardService {
   private findOverdueTodos(userId: string, todayStart: Date) {
     return this.prisma.todo.findMany({
       include: { category: true },
-      orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ startAt: "asc" }, { deadline: "asc" }, { createdAt: "desc" }],
       where: {
-        deadline: { lt: todayStart },
+        OR: [{ startAt: { lt: todayStart } }, { deadline: { lt: todayStart } }],
         status: TodoStatus.OPEN,
         userId
       }
@@ -78,12 +78,22 @@ export class DashboardService {
   private findDueTodayTodos(userId: string, todayStart: Date, todayEnd: Date) {
     return this.prisma.todo.findMany({
       include: { category: true },
-      orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ startAt: "asc" }, { deadline: "asc" }, { createdAt: "desc" }],
       where: {
-        deadline: {
-          gte: todayStart,
-          lte: todayEnd
-        },
+        OR: [
+          {
+            startAt: {
+              gte: todayStart,
+              lte: todayEnd
+            }
+          },
+          {
+            deadline: {
+              gte: todayStart,
+              lte: todayEnd
+            }
+          }
+        ],
         status: TodoStatus.OPEN,
         userId
       }

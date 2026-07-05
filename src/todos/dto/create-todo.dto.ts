@@ -21,6 +21,14 @@ export class CreateTodoDto {
 
   @IsOptional()
   @IsDateString()
+  startAt?: string;
+
+  @IsOptional()
+  @IsDateString()
+  endAt?: string;
+
+  @IsOptional()
+  @IsDateString()
   deadline?: string;
 
   @IsOptional()

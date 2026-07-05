@@ -26,6 +26,14 @@ export class UpdateTodoDto {
 
   @IsOptional()
   @IsDateString()
+  startAt?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  endAt?: string | null;
+
+  @IsOptional()
+  @IsDateString()
   deadline?: string | null;
 
   @IsOptional()

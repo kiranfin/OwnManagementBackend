@@ -47,6 +47,8 @@ model Todo {
   status          TodoStatus   @default(OPEN)
   priorityLane    PriorityLane @default(SIDE)
   area            Area         @default(PERSONAL)
+  startAt         DateTime?
+  endAt           DateTime?
   deadline        DateTime?
   reminderAt      DateTime?
   calendarEnabled Boolean      @default(false)
@@ -60,6 +62,7 @@ model Todo {
   user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
+  @@index([userId, startAt])
   @@index([userId, deadline])
   @@index([categoryId])
 }

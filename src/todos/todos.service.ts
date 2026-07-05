@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Area, Prisma, TodoStatus } from "@prisma/client";
 import { CategoriesService } from "../categories/categories.service";
 import { PrismaService } from "../prisma/prisma.service";
@@ -16,7 +16,7 @@ export class TodosService {
   findAll(userId: string, filters: TodoFiltersDto) {
     return this.prisma.todo.findMany({
       include: { category: true },
-      orderBy: [{ deadline: "asc" }, { createdAt: "desc" }],
+      orderBy: [{ startAt: "asc" }, { deadline: "asc" }, { createdAt: "desc" }],
       where: this.buildWhere(userId, filters)
     });
   }
@@ -39,6 +39,8 @@ export class TodosService {
       await this.categoriesService.ensureCategoryExists(userId, dto.categoryId);
     }
 
+    this.ensureValidTimeRange(this.toDate(dto.startAt), this.toDate(dto.endAt));
+
     return this.prisma.todo.create({
       data: {
         area: dto.area,
@@ -46,8 +48,10 @@ export class TodosService {
         categoryId: dto.categoryId,
         deadline: this.toDate(dto.deadline),
         description: dto.description,
+        endAt: this.toDate(dto.endAt),
         priorityLane: dto.priorityLane,
         reminderAt: this.toDate(dto.reminderAt),
+        startAt: this.toDate(dto.startAt),
         title: dto.title,
         userId
       },
@@ -56,11 +60,15 @@ export class TodosService {
   }
 
   async update(userId: string, id: string, dto: UpdateTodoDto) {
-    await this.ensureTodoExists(userId, id);
+    const todo = await this.ensureTodoExists(userId, id);
 
     if (dto.categoryId) {
       await this.categoriesService.ensureCategoryExists(userId, dto.categoryId);
     }
+
+    const startAt = "startAt" in dto ? this.toDate(dto.startAt) : todo.startAt;
+    const endAt = "endAt" in dto ? this.toDate(dto.endAt) : todo.endAt;
+    this.ensureValidTimeRange(startAt, endAt);
 
     return this.prisma.todo.update({
       data: this.toUpdateData(dto),
@@ -139,10 +147,11 @@ export class TodosService {
     }
 
     if (filters.from || filters.to) {
-      where.deadline = {
+      const range = {
         gte: this.toFilterDate(filters.from),
         lte: this.toFilterDate(filters.to)
       };
+      where.OR = [{ startAt: range }, { deadline: range }];
     }
 
     return where;
@@ -159,6 +168,8 @@ export class TodosService {
     }
     if ("priorityLane" in dto) data.priorityLane = dto.priorityLane;
     if ("area" in dto) data.area = dto.area;
+    if ("startAt" in dto) data.startAt = this.toDate(dto.startAt);
+    if ("endAt" in dto) data.endAt = this.toDate(dto.endAt);
     if ("deadline" in dto) data.deadline = this.toDate(dto.deadline);
     if ("reminderAt" in dto) data.reminderAt = this.toDate(dto.reminderAt);
     if ("calendarEnabled" in dto) data.calendarEnabled = dto.calendarEnabled;
@@ -173,5 +184,11 @@ export class TodosService {
 
   private toFilterDate(value?: string) {
     return value ? new Date(value) : undefined;
+  }
+
+  private ensureValidTimeRange(startAt: Date | null, endAt: Date | null) {
+    if (startAt && endAt && endAt.getTime() < startAt.getTime()) {
+      throw new BadRequestException("Todo end time must be after start time");
+    }
   }
 }
