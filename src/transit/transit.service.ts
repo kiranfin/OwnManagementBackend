@@ -261,7 +261,7 @@ export class TransitService {
 
   private async getNextJourney(connection: TransitConnection) {
     const firstAttempt = await this.fetchTrip(connection);
-    const firstJourney = this.findJourney(firstAttempt);
+    const firstJourney = this.findNextJourney(firstAttempt);
 
     if (firstJourney) {
       return this.mapJourney(firstJourney);
@@ -302,6 +302,32 @@ export class TransitService {
 
   private findJourney(data: EfaTripResponse) {
     return data.journeys?.find((item) => item.legs?.length) ?? null;
+  }
+
+  private findNextJourney(data: EfaTripResponse) {
+    const cutoff = Date.now() - 60_000;
+
+    return (
+      data.journeys?.find((journey) => {
+        const departure = this.journeyDepartureTime(journey);
+
+        return departure !== null && departure >= cutoff;
+      }) ?? null
+    );
+  }
+
+  private journeyDepartureTime(journey: EfaJourney) {
+    const legs = journey.legs ?? [];
+    const firstTransitLeg = legs.find((leg) => leg.transportation) ?? legs[0];
+    const departure = firstTransitLeg?.origin?.departureTimeEstimated ?? firstTransitLeg?.origin?.departureTimePlanned ?? null;
+
+    if (!departure) {
+      return null;
+    }
+
+    const timestamp = new Date(departure).getTime();
+
+    return Number.isNaN(timestamp) ? null : timestamp;
   }
 
   private mapJourney(journey: EfaJourney) {
