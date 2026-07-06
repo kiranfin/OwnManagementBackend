@@ -15,9 +15,16 @@ type EfaLocation = {
   id?: string;
   name?: string;
   disassembledName?: string;
-  coord?: [number, number];
+  coord?: [number | string, number | string];
   type?: string;
   matchQuality?: number;
+  assignedStops?: {
+    coord?: [number | string, number | string];
+    id?: string;
+    properties?: {
+      stopId?: string;
+    };
+  }[];
   parent?: {
     name?: string;
   };
@@ -225,19 +232,27 @@ export class TransitService {
 
     const data = await this.fetchJson<EfaStopFinderResponse>(url);
 
-    return {
-      locations: (data.locations ?? [])
+    const locations = await Promise.all(
+      (data.locations ?? [])
         .filter((location) => location.type === "stop" && location.id && location.name)
-        .map((location) => ({
-          id: location.id!,
-          latitude: this.toNullableNumber(location.coord?.[0]),
-          longitude: this.toNullableNumber(location.coord?.[1]),
-          matchQuality: location.matchQuality ?? null,
-          name: location.name!,
-          parentName: location.parent?.name ?? location.properties?.mainLocality ?? null,
-          shortName: location.disassembledName ?? location.name!,
-          stopId: location.properties?.stopId ?? null
-        })),
+        .map(async (location) => {
+          const coordinates = this.readCoordinates(location.coord) ?? (await this.fetchStopCoordinates(location.properties?.stopId ?? location.id!));
+
+          return {
+            id: location.id!,
+            latitude: coordinates?.latitude ?? null,
+            longitude: coordinates?.longitude ?? null,
+            matchQuality: location.matchQuality ?? null,
+            name: location.name!,
+            parentName: location.parent?.name ?? location.properties?.mainLocality ?? null,
+            shortName: location.disassembledName ?? location.name!,
+            stopId: location.properties?.stopId ?? null
+          };
+        })
+    );
+
+    return {
+      locations,
       provider: "vvs",
       query: query.query
     };
@@ -489,6 +504,27 @@ export class TransitService {
     }
   }
 
+  private async fetchStopCoordinates(stopId: string) {
+    const url = new URL(`${EFA_BASE_URL}/XML_DM_REQUEST`);
+
+    url.searchParams.set("coordOutputFormat", "WGS84[dd.ddddd]");
+    url.searchParams.set("depType", "stopEvents");
+    url.searchParams.set("limit", "1");
+    url.searchParams.set("name_dm", stopId);
+    url.searchParams.set("outputFormat", "rapidJSON");
+    url.searchParams.set("type_dm", "stopID");
+    url.searchParams.set("useRealtime", "1");
+
+    try {
+      const data = await this.fetchJson<EfaStopFinderResponse>(url);
+      const location = data.locations?.[0];
+
+      return this.readCoordinates(location?.coord) ?? this.readCoordinates(location?.assignedStops?.[0]?.coord);
+    } catch {
+      return null;
+    }
+  }
+
   private diffMinutes(planned: string | null, realtime: string | null) {
     if (!planned || !realtime) {
       return null;
@@ -515,8 +551,28 @@ export class TransitService {
     return radius * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  private toNullableNumber(value: number | null | undefined) {
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  private readCoordinates(coord: [number | string, number | string] | null | undefined) {
+    const latitude = this.toNullableNumber(coord?.[0]);
+    const longitude = this.toNullableNumber(coord?.[1]);
+
+    if (latitude === null || longitude === null || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return null;
+    }
+
+    return { latitude, longitude };
+  }
+
+  private toNullableNumber(value: number | string | null | undefined) {
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+
+    if (typeof value === "string" && value.trim().length) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+
+    return null;
   }
 
   private toRadians(value: number) {
