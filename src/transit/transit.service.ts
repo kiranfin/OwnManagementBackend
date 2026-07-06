@@ -75,6 +75,7 @@ type EfaLeg = {
 };
 
 type EfaJourney = {
+  duration?: number;
   interchanges?: number;
   legs?: EfaLeg[];
 };
@@ -82,6 +83,11 @@ type EfaJourney = {
 type EfaTripResponse = {
   journeys?: EfaJourney[];
   systemMessages?: EfaSystemMessage[];
+};
+
+type EfaDepartureDateTime = {
+  date: string;
+  time: string;
 };
 
 @Injectable()
@@ -175,28 +181,34 @@ export class TransitService {
       };
     }
 
-    const connections = await Promise.all(
-      activePlace.connections.map(async (connection) => {
-        try {
-          return {
-            ...connection,
-            error: null,
-            live: await this.getNextJourney(connection)
-          };
-        } catch (error) {
-          return {
-            ...connection,
-            error: error instanceof Error ? error.message : "Verbindung konnte nicht geladen werden.",
-            live: null
-          };
-        }
-      })
-    );
+    const connections = await Promise.all(activePlace.connections.map((connection) => this.mapConnectionWithLive(connection)));
 
     return {
       connections,
       generatedAt: new Date().toISOString(),
       place: activePlace,
+      provider: "vvs"
+    };
+  }
+
+  async getOverview(userId: string, query: TransitActiveQueryDto) {
+    const places = await this.findPlaces(userId);
+    const activePlace = this.selectActivePlace(places, query);
+    const placesWithLive = await Promise.all(
+      places.map(async (place) => ({
+        ...place,
+        distanceKm:
+          typeof query.latitude === "number" && typeof query.longitude === "number"
+            ? this.distanceKm(query.latitude, query.longitude, place.latitude, place.longitude)
+            : null,
+        connections: await Promise.all(place.connections.map((connection) => this.mapConnectionWithLive(connection)))
+      }))
+    );
+
+    return {
+      activePlaceId: activePlace?.id ?? null,
+      generatedAt: new Date().toISOString(),
+      places: placesWithLive,
       provider: "vvs"
     };
   }
@@ -231,7 +243,42 @@ export class TransitService {
     };
   }
 
+  private async mapConnectionWithLive(connection: TransitConnection) {
+    try {
+      return {
+        ...connection,
+        error: null,
+        live: await this.getNextJourney(connection)
+      };
+    } catch (error) {
+      return {
+        ...connection,
+        error: error instanceof Error ? error.message : "Verbindung konnte nicht geladen werden.",
+        live: null
+      };
+    }
+  }
+
   private async getNextJourney(connection: TransitConnection) {
+    const firstAttempt = await this.fetchTrip(connection);
+    const firstJourney = this.findJourney(firstAttempt);
+
+    if (firstJourney) {
+      return this.mapJourney(firstJourney);
+    }
+
+    const fallbackAttempt = await this.fetchTrip(connection, this.nextBerlinDayStart());
+    const fallbackJourney = this.findJourney(fallbackAttempt);
+
+    if (!fallbackJourney) {
+      const providerError = fallbackAttempt.systemMessages?.find((message) => message.type === "error");
+      throw new BadGatewayException(providerError?.text || "Keine VVS-Verbindung gefunden.");
+    }
+
+    return this.mapJourney(fallbackJourney);
+  }
+
+  private async fetchTrip(connection: TransitConnection, departureAt?: EfaDepartureDateTime) {
     const url = new URL(`${EFA_BASE_URL}/XML_TRIP_REQUEST2`);
 
     url.searchParams.set("calcNumberOfTrips", "3");
@@ -245,14 +292,19 @@ export class TransitService {
     url.searchParams.set("type_origin", "stopID");
     url.searchParams.set("useRealtime", "1");
 
-    const data = await this.fetchJson<EfaTripResponse>(url);
-    const journey = data.journeys?.find((item) => item.legs?.length);
-
-    if (!journey) {
-      const providerError = data.systemMessages?.find((message) => message.type === "error");
-      throw new BadGatewayException(providerError?.text || "Keine VVS-Verbindung gefunden.");
+    if (departureAt) {
+      url.searchParams.set("itdDate", departureAt.date);
+      url.searchParams.set("itdTime", departureAt.time);
     }
 
+    return this.fetchJson<EfaTripResponse>(url);
+  }
+
+  private findJourney(data: EfaTripResponse) {
+    return data.journeys?.find((item) => item.legs?.length) ?? null;
+  }
+
+  private mapJourney(journey: EfaJourney) {
     const legs = journey.legs ?? [];
     const transitLegs = legs.filter((leg) => leg.transportation);
     const firstLeg = transitLegs[0] ?? legs[0];
@@ -265,14 +317,21 @@ export class TransitService {
     return {
       delayMinutes: this.diffMinutes(plannedDeparture, realtimeDeparture),
       direction: firstLeg?.transportation?.destination?.name ?? null,
-      durationMinutes: this.toNullableNumber(firstLeg?.duration) === null ? null : Math.round((firstLeg.duration ?? 0) / 60),
+      durationMinutes: this.durationMinutes(journey, plannedDeparture, plannedArrival),
       interchanges: journey.interchanges ?? Math.max(0, transitLegs.length - 1),
       legs: transitLegs.map((leg) => ({
+        delayMinutes: this.diffMinutes(leg.origin?.departureTimePlanned ?? null, leg.origin?.departureTimeEstimated ?? leg.origin?.departureTimePlanned ?? null),
         destinationName: leg.destination?.parent?.name ?? leg.destination?.name ?? null,
+        direction: leg.transportation?.destination?.name ?? null,
+        durationMinutes: this.toNullableNumber(leg.duration) === null ? null : Math.round((leg.duration ?? 0) / 60),
         lineName: leg.transportation?.disassembledName ?? leg.transportation?.number ?? leg.transportation?.name ?? null,
         originName: leg.origin?.parent?.name ?? leg.origin?.name ?? null,
+        plannedArrival: leg.destination?.arrivalTimePlanned ?? null,
         plannedDeparture: leg.origin?.departureTimePlanned ?? null,
+        platform: leg.origin?.properties?.platformName ?? leg.origin?.properties?.plannedPlatformName ?? null,
+        productClass: leg.transportation?.product?.class ?? null,
         productName: leg.transportation?.product?.name ?? null,
+        realtimeArrival: leg.destination?.arrivalTimeEstimated ?? leg.destination?.arrivalTimePlanned ?? null,
         realtimeDeparture: leg.origin?.departureTimeEstimated ?? leg.origin?.departureTimePlanned ?? null
       })),
       lineName: firstLeg?.transportation?.disassembledName ?? firstLeg?.transportation?.number ?? firstLeg?.transportation?.name ?? null,
@@ -285,6 +344,23 @@ export class TransitService {
       realtimeArrival,
       realtimeDeparture
     };
+  }
+
+  private durationMinutes(journey: EfaJourney, plannedDeparture: string | null, plannedArrival: string | null) {
+    if (typeof journey.duration === "number" && Number.isFinite(journey.duration)) {
+      return Math.round(journey.duration / 60);
+    }
+
+    if (plannedDeparture && plannedArrival) {
+      const start = new Date(plannedDeparture).getTime();
+      const end = new Date(plannedArrival).getTime();
+
+      if (!Number.isNaN(start) && !Number.isNaN(end) && end >= start) {
+        return Math.round((end - start) / 60_000);
+      }
+    }
+
+    return null;
   }
 
   private selectActivePlace(places: Awaited<ReturnType<TransitService["findPlaces"]>>, query: TransitActiveQueryDto) {
@@ -419,5 +495,21 @@ export class TransitService {
 
   private toRadians(value: number) {
     return (value * Math.PI) / 180;
+  }
+
+  private nextBerlinDayStart(): EfaDepartureDateTime {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const parts = new Intl.DateTimeFormat("de-DE", {
+      day: "2-digit",
+      month: "2-digit",
+      timeZone: "Europe/Berlin",
+      year: "numeric"
+    }).formatToParts(tomorrow);
+    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "";
+
+    return {
+      date: `${part("year")}${part("month")}${part("day")}`,
+      time: "0000"
+    };
   }
 }

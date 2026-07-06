@@ -20,6 +20,11 @@ export class TransitController {
     return this.transitService.getActive(user.id, query);
   }
 
+  @Get("overview")
+  getOverview(@CurrentUser() user: AuthenticatedUser, @Query() query: TransitActiveQueryDto) {
+    return this.transitService.getOverview(user.id, query);
+  }
+
   @Get("stops/search")
   searchStops(@Query() query: TransitStopSearchQueryDto) {
     return this.transitService.searchStops(query);
