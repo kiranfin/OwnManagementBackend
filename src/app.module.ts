@@ -11,6 +11,7 @@ import { PrismaModule } from "./prisma/prisma.module";
 import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
 import { WatchlistModule } from "./watchlist/watchlist.module";
+import { WeatherModule } from "./weather/weather.module";
 
 @Module({
   imports: [
@@ -27,7 +28,8 @@ import { WatchlistModule } from "./watchlist/watchlist.module";
     PrismaModule,
     ShoppingModule,
     TodosModule,
-    WatchlistModule
+    WatchlistModule,
+    WeatherModule
   ],
   controllers: [HealthController]
 })
