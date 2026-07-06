@@ -10,6 +10,7 @@ import { validateEnv } from "./config/env.validation";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
+import { WatchlistModule } from "./watchlist/watchlist.module";
 
 @Module({
   imports: [
@@ -25,7 +26,8 @@ import { TodosModule } from "./todos/todos.module";
     NotesModule,
     PrismaModule,
     ShoppingModule,
-    TodosModule
+    TodosModule,
+    WatchlistModule
   ],
   controllers: [HealthController]
 })

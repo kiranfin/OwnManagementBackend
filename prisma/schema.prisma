@@ -21,6 +21,7 @@ model User {
   householdTasks HouseholdTask[]
   notes          Note[]
   shoppingLists  ShoppingList[]
+  watchItems     WatchItem[]
 }
 
 model Category {
@@ -127,6 +128,62 @@ model ShoppingItem {
   @@index([shoppingListId, checked])
 }
 
+model WatchItem {
+  id            String      @id @default(cuid())
+  title         String
+  mediaType     MediaType
+  status        WatchStatus @default(PLANNED)
+  releaseDate   DateTime?
+  platform      String?
+  progress      Int?
+  totalEpisodes Int?
+  rating        Int?
+  notes         String?
+  userId        String
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seasons       WatchSeason[]
+
+  @@index([userId, status])
+  @@index([userId, mediaType])
+  @@index([userId, releaseDate])
+}
+
+model WatchSeason {
+  id            String         @id @default(cuid())
+  seasonNumber  Int
+  title         String?
+  releaseDate   DateTime?
+  watchItemId   String
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  watchItem     WatchItem      @relation(fields: [watchItemId], references: [id], onDelete: Cascade)
+  episodes      WatchEpisode[]
+
+  @@unique([watchItemId, seasonNumber])
+  @@index([watchItemId])
+}
+
+model WatchEpisode {
+  id            String       @id @default(cuid())
+  episodeNumber Int
+  title         String
+  releaseDate   DateTime?
+  watched       Boolean      @default(false)
+  watchedAt     DateTime?
+  seasonId      String
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  season        WatchSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, episodeNumber])
+  @@index([seasonId, watched])
+}
+
 enum TodoStatus {
   OPEN
   DONE
@@ -150,4 +207,18 @@ enum RecurrenceType {
   WEEKLY
   MONTHLY
   CUSTOM_INTERVAL
+}
+
+enum MediaType {
+  ANIME
+  MOVIE
+  SERIES
+}
+
+enum WatchStatus {
+  PLANNED
+  WATCHING
+  COMPLETED
+  PAUSED
+  DROPPED
 }
