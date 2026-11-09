@@ -112,9 +112,15 @@ export class AuthService {
   }
 
   async verifyAccessToken(token: string): Promise<AuthenticatedUser> {
-    const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
-      secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET")
-    });
+    let payload: JwtPayload;
+
+    try {
+      payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
+        secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET")
+      });
+    } catch {
+      throw new UnauthorizedException("Invalid or expired access token");
+    }
 
     return {
       email: payload.email,
@@ -160,10 +166,14 @@ export class AuthService {
     );
   }
 
-  private verifyRefreshToken(token: string) {
-    return this.jwtService.verifyAsync<JwtPayload>(token, {
-      secret: this.configService.getOrThrow<string>("JWT_REFRESH_SECRET")
-    });
+  private async verifyRefreshToken(token: string) {
+    try {
+      return await this.jwtService.verifyAsync<JwtPayload>(token, {
+        secret: this.configService.getOrThrow<string>("JWT_REFRESH_SECRET")
+      });
+    } catch {
+      throw new UnauthorizedException("Invalid or expired refresh token");
+    }
   }
 
   private userSelect() {
