@@ -152,3 +152,26 @@ PATCH /api/shopping-items/:id/uncheck
 ```
 
 Shopping lists and items require an access token. Open shopping items appear in the Today dashboard shopping preview.
+
+## Server
+
+```http
+GET /api/server/access
+GET /api/server/overview
+GET /api/server/metrics?type=cpu|network|disk&range=1h|24h|7d
+GET /api/server/services
+POST /api/server/services
+POST /api/server/services/test
+PATCH /api/server/services/:id
+DELETE /api/server/services/:id
+POST /api/server/services/:id/check
+GET /api/server/discovered
+POST /api/server/discovered/dismiss
+```
+
+Everything except `/access` is only for the emails in `OWNER_EMAILS`. Registration is open, and the health checks let the server call URLs inside its own network, so other accounts must not reach it. `/access` tells the app whether to show the module.
+
+- **Hetzner data:** `HETZNER_API_TOKEN` (read-only) gives status, type, IP, traffic and the CPU, network and disk history. The backend caches it (server info 60 s, history 1 to 30 min), so the Hetzner limit of 3600 requests per hour is never close.
+- **Local values:** RAM (`/proc/meminfo`), disk (`statfs /`), load and CPU are read on the machine the backend runs on. On the Hetzner server that is the server itself. On Windows some of them stay empty.
+- **Backend checks:** every minute for all enabled entries in `MonitoredService`, results in `ServiceCheck`, kept for 7 days. A backend counts as offline after two failed checks in a row, or right away when its local port has no listening process. The OwnManagement backend adds itself on the first start.
+- **Discovery:** without Docker the backend reads the listening ports from `/proc/net/tcp`, maps them to their process through `/proc/<pid>/fd` and tries `/api/health`, `/health`, `/healthz`, `/status`. The process name and folder are only visible for processes of the same Linux user. When a Docker socket is reachable (`DOCKER_HOST`, or `/var/run/docker.sock`), running containers with published ports are added too, with the labels `ownmanagement.name` and `ownmanagement.health`. Use a read-only socket proxy instead of mounting the socket directly.

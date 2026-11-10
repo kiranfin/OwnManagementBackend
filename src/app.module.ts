@@ -10,6 +10,7 @@ import { HealthController } from "./health/health.controller";
 import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ServerModule } from "./server/server.module";
 import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
 import { TransitModule } from "./transit/transit.module";
@@ -31,6 +32,7 @@ import { WeatherModule } from "./weather/weather.module";
     HouseholdModule,
     NotesModule,
     PrismaModule,
+    ServerModule,
     ShoppingModule,
     TodosModule,
     TransitModule,

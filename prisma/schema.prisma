@@ -275,3 +275,46 @@ enum WatchStatus {
   PAUSED
   DROPPED
 }
+
+/// Server module: a backend whose health endpoint is checked every minute. Not per user, the module is owner only.
+model MonitoredService {
+  id        String   @id @default(cuid())
+  name      String
+  healthUrl String
+  /// "2xx", "200" or "json" (2xx plus status ok in the JSON body).
+  expect    String   @default("2xx")
+  timeoutMs Int      @default(5000)
+  enabled   Boolean  @default(true)
+  /// "self" (this backend), "manual" or "discovered".
+  source    String   @default("manual")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  checks    ServiceCheck[]
+}
+
+/// One health check result. Kept for 7 days.
+model ServiceCheck {
+  id             String   @id @default(cuid())
+  serviceId      String
+  checkedAt      DateTime @default(now())
+  ok             Boolean
+  slow           Boolean  @default(false)
+  statusCode     Int?
+  latencyMs      Int?
+  reason         String?
+  error          String?
+  processRunning Boolean?
+
+  service        MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, checkedAt])
+  @@index([checkedAt])
+}
+
+/// Discovered services the owner chose to ignore, by key ("port:4100", "docker:name").
+model DismissedDiscovery {
+  key       String   @id
+  createdAt DateTime @default(now())
+}
