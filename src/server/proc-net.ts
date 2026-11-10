@@ -1,0 +1,180 @@
+import { readdir, readFile, readlink } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { platform } from "node:os";
+
+// Linux only helpers that read /proc. Everything returns empty results instead of throwing, so the server
+// module keeps working on Windows (local development) and when permissions are missing.
+
+export type ListeningSocket = {
+  port: number;
+  /** Bind address, for example 0.0.0.0, 127.0.0.1 or ::. */
+  address: string;
+  inode: string;
+};
+
+export type ProcessInfo = {
+  pid: number;
+  name: string;
+  command: string;
+  /** Working directory, null when the process belongs to another user. */
+  directory: string | null;
+  /** "name" from package.json in the working directory, if there is one. */
+  packageName: string | null;
+};
+
+const LISTEN_STATE = "0A";
+
+export function procAvailable() {
+  return platform() === "linux";
+}
+
+/** All TCP sockets in state LISTEN, from /proc/net/tcp and /proc/net/tcp6, one entry per port. */
+export async function listListeningSockets(): Promise<ListeningSocket[]> {
+  if (!procAvailable()) return [];
+
+  const byPort = new Map<number, ListeningSocket>();
+
+  for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let text: string;
+
+    try {
+      text = await readFile(file, "utf8");
+    } catch {
+      continue;
+    }
+
+    for (const line of text.split("\n").slice(1)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 10 || parts[3] !== LISTEN_STATE) continue;
+
+      const [addressHex, portHex] = parts[1].split(":");
+      const port = parseInt(portHex, 16);
+
+      if (!byPort.has(port)) {
+        byPort.set(port, { address: decodeAddress(addressHex), inode: parts[9], port });
+      }
+    }
+  }
+
+  return [...byPort.values()].sort((a, b) => a.port - b.port);
+}
+
+export async function listeningPorts(): Promise<Set<number> | null> {
+  if (!procAvailable()) return null;
+  return new Set((await listListeningSockets()).map((socket) => socket.port));
+}
+
+/**
+ * Maps socket inodes to the process that holds them by reading /proc/<pid>/fd.
+ * Processes of other users are skipped (EACCES) unless the backend runs as root.
+ */
+export async function findProcessesForInodes(inodes: string[]): Promise<Map<string, ProcessInfo>> {
+  const result = new Map<string, ProcessInfo>();
+  if (!procAvailable() || !inodes.length) return result;
+
+  const wanted = new Set(inodes.map((inode) => `socket:[${inode}]`));
+  let pids: string[];
+
+  try {
+    pids = (await readdir("/proc")).filter((entry) => /^\d+$/.test(entry));
+  } catch {
+    return result;
+  }
+
+  for (const pid of pids) {
+    let fds: string[];
+
+    try {
+      fds = await readdir(`/proc/${pid}/fd`);
+    } catch {
+      continue;
+    }
+
+    for (const fd of fds) {
+      let target: string;
+
+      try {
+        target = await readlink(`/proc/${pid}/fd/${fd}`);
+      } catch {
+        continue;
+      }
+
+      if (!wanted.has(target)) continue;
+
+      const inode = target.slice(8, -1);
+      if (!result.has(inode)) {
+        result.set(inode, await readProcess(Number(pid)));
+      }
+      if (result.size === wanted.size) return result;
+    }
+  }
+
+  return result;
+}
+
+async function readProcess(pid: number): Promise<ProcessInfo> {
+  const read = async (path: string) => {
+    try {
+      return await readFile(path, "utf8");
+    } catch {
+      return null;
+    }
+  };
+
+  const name = (await read(`/proc/${pid}/comm`))?.trim() ?? "unbekannt";
+  const command = ((await read(`/proc/${pid}/cmdline`)) ?? "").split("\0").filter(Boolean).join(" ") || name;
+  let directory: string | null = null;
+
+  try {
+    directory = await readlink(`/proc/${pid}/cwd`);
+  } catch {
+    directory = null;
+  }
+
+  let packageName: string | null = null;
+
+  if (directory) {
+    try {
+      const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: unknown };
+      packageName = typeof pkg.name === "string" ? pkg.name : null;
+    } catch {
+      packageName = null;
+    }
+  }
+
+  return { command: shortenCommand(command), directory, name, packageName, pid };
+}
+
+/** "/usr/bin/node /home/x/app/dist/main.js" becomes "node dist/main.js" when it runs inside that folder. */
+function shortenCommand(command: string) {
+  return command
+    .split(" ")
+    .map((part, index) => (index === 0 ? basename(part) : part.replace(/^.*\/(dist|build|src)\//, "$1/")))
+    .join(" ")
+    .slice(0, 160);
+}
+
+function decodeAddress(hex: string) {
+  if (hex.length === 8) {
+    // IPv4, little endian.
+    return [6, 4, 2, 0].map((index) => parseInt(hex.slice(index, index + 2), 16)).join(".");
+  }
+
+  if (/^0+$/.test(hex)) return "::";
+  if (hex === "00000000000000000000000001000000") return "::1";
+  return "ipv6";
+}
+
+/** Port of a URL that points to this machine, null for remote hosts. */
+export function localPort(url: string): number | null {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^\[|\]$/g, "");
+
+    if (!["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(host)) return null;
+    if (parsed.port) return Number(parsed.port);
+    return parsed.protocol === "https:" ? 443 : 80;
+  } catch {
+    return null;
+  }
+}

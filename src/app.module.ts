@@ -1,13 +1,17 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { AuthModule } from "./auth/auth.module";
+import { BirthdaysModule } from "./birthdays/birthdays.module";
+import { CanteenModule } from "./canteen/canteen.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HouseholdModule } from "./household/household.module";
 import { HealthController } from "./health/health.controller";
+import { NewsModule } from "./news/news.module";
 import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
 import { PrismaModule } from "./prisma/prisma.module";
+import { ServerModule } from "./server/server.module";
 import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
 import { TransitModule } from "./transit/transit.module";
@@ -22,11 +26,15 @@ import { WeatherModule } from "./weather/weather.module";
       validate: validateEnv
     }),
     AuthModule,
+    BirthdaysModule,
+    CanteenModule,
     CategoriesModule,
     DashboardModule,
     HouseholdModule,
+    NewsModule,
     NotesModule,
     PrismaModule,
+    ServerModule,
     ShoppingModule,
     TodosModule,
     TransitModule,

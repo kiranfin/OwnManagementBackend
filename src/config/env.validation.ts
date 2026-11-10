@@ -8,6 +8,14 @@ export type AppEnv = {
   JWT_REFRESH_SECRET: string;
   NODE_ENV: "development" | "test" | "production";
   PORT: number;
+  /** Server module: lower case emails that may open it. Empty means nobody, the module stays hidden. */
+  OWNER_EMAILS: string[];
+  /** Server module: read-only Hetzner Cloud token. Without it only the backend checks work. */
+  HETZNER_API_TOKEN?: string;
+  /** Server module: Hetzner server id. Optional, without it the first server of the project is used. */
+  HETZNER_SERVER_ID?: number;
+  /** Server module: Docker socket for discovery (unix socket path or http://host:port of a socket proxy). */
+  DOCKER_HOST?: string;
 };
 
 export function validateEnv(config: EnvInput): AppEnv {
@@ -34,7 +42,20 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("PORT must be a positive integer");
   }
 
+  const hetznerServerId = config.HETZNER_SERVER_ID ? Number(config.HETZNER_SERVER_ID) : undefined;
+
+  if (hetznerServerId !== undefined && (!Number.isInteger(hetznerServerId) || hetznerServerId <= 0)) {
+    throw new Error("HETZNER_SERVER_ID must be a positive integer");
+  }
+
   return {
+    DOCKER_HOST: config.DOCKER_HOST || undefined,
+    HETZNER_API_TOKEN: config.HETZNER_API_TOKEN || undefined,
+    HETZNER_SERVER_ID: hetznerServerId,
+    OWNER_EMAILS: (config.OWNER_EMAILS ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
     DATABASE_URL: config.DATABASE_URL,
     JWT_ACCESS_EXPIRES_IN: config.JWT_ACCESS_EXPIRES_IN ?? "15m",
     JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET,
