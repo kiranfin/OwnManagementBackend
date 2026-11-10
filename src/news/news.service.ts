@@ -66,6 +66,7 @@ function toItem(raw: TagesschauItem): NewsItem | null {
     imageUrl: variants["1x1-256"] ?? variants["1x1-432"] ?? null,
     publishedAt: clean(raw.date),
     ressort: clean(raw.ressort),
+    storyImageUrl: variants["1x1-840"] ?? variants["1x1-640"] ?? null,
     summary: clean(raw.firstSentence),
     title,
     topline: clean(raw.topline),
