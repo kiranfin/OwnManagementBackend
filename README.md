@@ -9,10 +9,25 @@ This app is intentionally isolated in its own folder `OwnManagementBackend` so i
 ```bash
 copy .env.example .env
 npm install
+npm run db:up
 npm run prisma:generate
-npm run prisma:migrate -- --name init
+npm run prisma:deploy
 npm run start:dev
 ```
+
+### Database
+
+The local PostgreSQL runs in Docker via `docker-compose.yml` (container `own_management_postgres`, volume `own_management_postgres_data`). It is published on host port **5433**, not the default 5432, so it does not collide with other local Postgres instances (for example other projects' Docker databases that already use 5432).
+
+The container uses `restart: unless-stopped`, so it comes back automatically whenever Docker Desktop starts. Docker Desktop itself must be running before the backend starts, otherwise Prisma fails with `P1001: Can't reach database server at localhost:5433`.
+
+```bash
+npm run db:up     # start the database and wait until it is healthy
+npm run db:down   # stop and remove the container (data stays in the volume)
+npm run db:logs   # follow the database logs
+```
+
+Use `npm run prisma:migrate -- --name <change>` when you change `prisma/schema.prisma`, and `npm run prisma:deploy` to apply existing migrations to a fresh database.
 
 The API uses the global prefix `/api`. The first endpoint is `GET /api/health`.
 

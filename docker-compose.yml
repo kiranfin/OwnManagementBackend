@@ -1,0 +1,26 @@
+name: own-management
+
+services:
+  db:
+    image: postgres:16
+    container_name: own_management_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: own_management
+      POSTGRES_PASSWORD: own_management
+      POSTGRES_DB: own_management
+    # Host port 5433 so this DB never collides with other local Postgres
+    # instances that already use the default port 5432.
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U own_management -d own_management"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
+    name: own_management_postgres_data
