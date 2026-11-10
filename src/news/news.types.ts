@@ -18,6 +18,8 @@ export type NewsItem = {
   imageUrl: string | null;
   /** 16:9 image for the large first item, 640 px. */
   wideImageUrl: string | null;
+  /** Square image for the full screen stories, 840 px. Cropped to portrait in the app. */
+  storyImageUrl: string | null;
   /** Web article, used for sharing and as the fallback when the article cannot be shown in the app. */
   url: string;
   /** tagesschau JSON of the full article (api2u), for GET /news/article. Null when there is none. */

@@ -26,13 +26,18 @@ const SERIES: Record<MetricType, { key: MetricSeries["key"]; source: string }[]>
   ]
 };
 
+type HetznerLocation = { city: string; name: string; country: string };
+
 type HetznerServer = {
   id: number;
   name: string;
   status: string;
   created: string;
   server_type: { name: string; cores: number; memory: number; disk: number };
-  datacenter: { location: { city: string; name: string; country: string } };
+  /** Current field. Hetzner deprecated `datacenter` and no longer sends it. */
+  location?: HetznerLocation;
+  /** Old field, only read as a fallback. */
+  datacenter?: { location?: HetznerLocation };
   public_net: { ipv4: { ip: string } | null; ipv6: { ip: string } | null };
   image: { description: string } | null;
   included_traffic: number | null;
@@ -57,7 +62,15 @@ export class HetznerService {
   }
 
   getServer(): Promise<ServerInfo> {
-    return this.cached("server", SERVER_TTL_MS, async () => this.toServerInfo(await this.fetchServer()));
+    return this.cached("server", SERVER_TTL_MS, async () => {
+      const server = await this.fetchServer();
+
+      try {
+        return this.toServerInfo(server);
+      } catch (error) {
+        throw new BadGatewayException(`Unerwartete Antwort von Hetzner: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   }
 
   getMetrics(type: MetricType, range: MetricRange): Promise<ServerMetrics> {
@@ -108,16 +121,18 @@ export class HetznerService {
   }
 
   private toServerInfo(server: HetznerServer): ServerInfo {
+    const location = server.location ?? server.datacenter?.location;
+
     return {
       created: server.created,
       id: server.id,
       image: server.image?.description ?? null,
-      ipv4: server.public_net.ipv4?.ip ?? null,
-      ipv6: server.public_net.ipv6?.ip ?? null,
+      ipv4: server.public_net?.ipv4?.ip ?? null,
+      ipv6: server.public_net?.ipv6?.ip ?? null,
       location: {
-        city: server.datacenter.location.city,
-        code: server.datacenter.location.name,
-        country: server.datacenter.location.country
+        city: location?.city ?? "Unbekannt",
+        code: location?.name ?? "",
+        country: location?.country ?? ""
       },
       name: server.name,
       status: server.status,
