@@ -23,6 +23,7 @@ model User {
   shoppingLists  ShoppingList[]
   transitPlaces  TransitPlace[]
   watchItems     WatchItem[]
+  birthdays      Birthday[]
 }
 
 model Category {
@@ -100,6 +101,22 @@ model Note {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, pinned])
+}
+
+model Birthday {
+  id        String   @id @default(cuid())
+  name      String
+  day       Int
+  month     Int
+  year      Int?
+  note      String?
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, month, day])
 }
 
 model ShoppingList {

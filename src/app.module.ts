@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { AuthModule } from "./auth/auth.module";
+import { BirthdaysModule } from "./birthdays/birthdays.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HouseholdModule } from "./household/household.module";
@@ -22,6 +23,7 @@ import { WeatherModule } from "./weather/weather.module";
       validate: validateEnv
     }),
     AuthModule,
+    BirthdaysModule,
     CategoriesModule,
     DashboardModule,
     HouseholdModule,
