@@ -1,9 +1,11 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseBoolPipe, Patch, Post, Put, Query, UseGuards } from "@nestjs/common";
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { CreateShoppingItemDto } from "./dto/create-shopping-item.dto";
 import { CreateShoppingListDto } from "./dto/create-shopping-list.dto";
+import { ReorderShoppingListsDto } from "./dto/reorder-shopping-lists.dto";
+import { RestoreShoppingItemsDto } from "./dto/restore-shopping-items.dto";
 import { UpdateShoppingItemDto } from "./dto/update-shopping-item.dto";
 import { UpdateShoppingListDto } from "./dto/update-shopping-list.dto";
 import { ShoppingService } from "./shopping.service";
@@ -23,17 +25,19 @@ export class ShoppingController {
     return this.shoppingService.createList(user.id, dto);
   }
 
+  /** New order of the markets. Returns all markets with their items. */
+  @Put("shopping-lists/order")
+  reorderLists(@CurrentUser() user: AuthenticatedUser, @Body() dto: ReorderShoppingListsDto) {
+    return this.shoppingService.reorderLists(user.id, dto);
+  }
+
   @Get("shopping-lists/:id")
   findList(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
     return this.shoppingService.findList(user.id, id);
   }
 
   @Patch("shopping-lists/:id")
-  updateList(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("id") id: string,
-    @Body() dto: UpdateShoppingListDto
-  ) {
+  updateList(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: UpdateShoppingListDto) {
     return this.shoppingService.updateList(user.id, id, dto);
   }
 
@@ -43,20 +47,27 @@ export class ShoppingController {
   }
 
   @Post("shopping-lists/:id/items")
-  createItem(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("id") id: string,
-    @Body() dto: CreateShoppingItemDto
-  ) {
+  createItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: CreateShoppingItemDto) {
     return this.shoppingService.createItem(user.id, id, dto);
   }
 
-  @Patch("shopping-items/:id")
-  updateItem(
+  /** Empties a market. With ?checked=true only the checked items are deleted. */
+  @Delete("shopping-lists/:id/items")
+  clearItems(
     @CurrentUser() user: AuthenticatedUser,
     @Param("id") id: string,
-    @Body() dto: UpdateShoppingItemDto
+    @Query("checked", new ParseBoolPipe({ optional: true })) checked?: boolean
   ) {
+    return this.shoppingService.clearItems(user.id, id, checked === true);
+  }
+
+  @Post("shopping-lists/:id/items/restore")
+  restoreItems(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: RestoreShoppingItemsDto) {
+    return this.shoppingService.restoreItems(user.id, id, dto);
+  }
+
+  @Patch("shopping-items/:id")
+  updateItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: UpdateShoppingItemDto) {
     return this.shoppingService.updateItem(user.id, id, dto);
   }
 

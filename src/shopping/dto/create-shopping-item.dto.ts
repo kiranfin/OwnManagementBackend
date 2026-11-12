@@ -11,6 +11,15 @@ export class CreateShoppingItemDto {
   quantity?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string;
+
+  @IsOptional()
   @IsBoolean()
   checked?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marked?: boolean;
 }

@@ -1,5 +1,5 @@
 import { MediaType, WatchStatus } from "@prisma/client";
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from "class-validator";
 
 export class CreateWatchItemDto {
   @IsString()
@@ -42,4 +42,17 @@ export class CreateWatchItemDto {
   @IsString()
   @MaxLength(2000)
   notes?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  genres?: string[];
+
+  /** Link to a cover image. null removes the cover. */
+  @IsOptional()
+  @IsUrl({ protocols: ["http", "https"], require_protocol: true })
+  @MaxLength(2000)
+  coverUrl?: string | null;
 }

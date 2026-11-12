@@ -12,6 +12,20 @@ export class UpdateShoppingItemDto {
   quantity?: string | null;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  note?: string | null;
+
+  @IsOptional()
   @IsBoolean()
   checked?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  marked?: boolean;
+
+  /** Moves the item to another market of the same user. */
+  @IsOptional()
+  @IsString()
+  shoppingListId?: string;
 }

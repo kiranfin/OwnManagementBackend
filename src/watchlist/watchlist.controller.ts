@@ -1,4 +1,7 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import { ImportWatchItemsDto } from "./dto/import-watch-items.dto";
+import { CreateWatchGenreDto, RemoveWatchGenreQueryDto } from "./dto/watch-genre.dto";
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
@@ -25,6 +28,32 @@ export class WatchlistController {
     return this.watchlistService.createItem(user.id, dto);
   }
 
+  @Get("genres")
+  findGenres(@CurrentUser() user: AuthenticatedUser) {
+    return this.watchlistService.findGenres(user.id);
+  }
+
+  @Post("genres")
+  createGenre(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWatchGenreDto) {
+    return this.watchlistService.createGenre(user.id, dto);
+  }
+
+  @Delete("genres")
+  removeGenre(@CurrentUser() user: AuthenticatedUser, @Query() query: RemoveWatchGenreQueryDto) {
+    return this.watchlistService.removeGenre(user.id, query);
+  }
+
+  @Post("import")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 20 * 1024 * 1024 } }))
+  importItems(
+    @CurrentUser() user: AuthenticatedUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: ImportWatchItemsDto
+  ) {
+    if (!file) throw new BadRequestException("Es wurde keine Datei hochgeladen");
+    return this.watchlistService.importItems(user.id, file, dto);
+  }
+
   @Patch(":id")
   updateItem(
     @CurrentUser() user: AuthenticatedUser,
@@ -37,6 +66,30 @@ export class WatchlistController {
   @Delete(":id")
   removeItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
     return this.watchlistService.removeItem(user.id, id);
+  }
+
+  @Get(":id/cover")
+  @Header("Cache-Control", "private, max-age=31536000, immutable")
+  @Header("X-Content-Type-Options", "nosniff")
+  async getCover(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+    const cover = await this.watchlistService.getCover(user.id, id);
+    return new StreamableFile(cover.data, { disposition: "inline", type: cover.mimeType });
+  }
+
+  @Post(":id/cover")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: 8 * 1024 * 1024 } }))
+  setCover(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id") id: string,
+    @UploadedFile() file: Express.Multer.File | undefined
+  ) {
+    if (!file) throw new BadRequestException("Es wurde keine Datei hochgeladen");
+    return this.watchlistService.setCover(user.id, id, file);
+  }
+
+  @Delete(":id/cover")
+  removeCover(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+    return this.watchlistService.removeCover(user.id, id);
   }
 
   @Post(":id/seasons")

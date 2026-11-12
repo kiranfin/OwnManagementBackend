@@ -356,11 +356,11 @@ export class WeatherService {
     }
 
     if ([1, 2].includes(code)) {
-      return "Leicht bewolkt";
+      return "Leicht bewölkt";
     }
 
     if (code === 3) {
-      return "Bewolkt";
+      return "Bewölkt";
     }
 
     if ([45, 48].includes(code)) {
