@@ -8,13 +8,13 @@ datasource db {
 }
 
 model User {
-  id             String          @id @default(cuid())
-  email          String          @unique
-  passwordHash   String
+  id               String   @id @default(cuid())
+  email            String   @unique
+  passwordHash     String
   refreshTokenHash String?
-  displayName    String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  displayName      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   todos          Todo[]
   categories     Category[]
@@ -23,6 +23,7 @@ model User {
   shoppingLists  ShoppingList[]
   transitPlaces  TransitPlace[]
   watchItems     WatchItem[]
+  watchGenres    WatchGenre[]
   birthdays      Birthday[]
 }
 
@@ -36,8 +37,8 @@ model Category {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  todos     Todo[]
+  user  User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  todos Todo[]
 
   @@unique([userId, name])
   @@index([userId])
@@ -60,8 +61,8 @@ model Todo {
   updatedAt       DateTime     @updatedAt
   completedAt     DateTime?
 
-  category        Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, status])
   @@index([userId, startAt])
@@ -83,7 +84,7 @@ model HouseholdTask {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, nextDueAt])
 }
@@ -98,7 +99,7 @@ model Note {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, pinned])
 }
@@ -114,34 +115,34 @@ model Birthday {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, month, day])
 }
 
 model ShoppingList {
-  id        String         @id @default(cuid())
+  id        String   @id @default(cuid())
   name      String
   userId    String
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items     ShoppingItem[]
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items ShoppingItem[]
 
   @@index([userId])
 }
 
 model ShoppingItem {
-  id             String       @id @default(cuid())
+  id             String   @id @default(cuid())
   name           String
   quantity       String?
-  checked        Boolean      @default(false)
+  checked        Boolean  @default(false)
   shoppingListId String
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  shoppingList   ShoppingList @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
+  shoppingList ShoppingList @relation(fields: [shoppingListId], references: [id], onDelete: Cascade)
 
   @@index([shoppingListId, checked])
 }
@@ -157,61 +158,88 @@ model WatchItem {
   totalEpisodes Int?
   rating        Int?
   notes         String?
+  genres        String[]    @default([])
+  /// Link to a cover image, or the relative path of an uploaded one (GET /watchlist/:id/cover).
+  coverUrl      String?
   userId        String
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
 
-  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  seasons       WatchSeason[]
+  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  seasons WatchSeason[]
+  cover   WatchCover?
 
   @@index([userId, status])
   @@index([userId, mediaType])
   @@index([userId, releaseDate])
 }
 
-model WatchSeason {
-  id            String         @id @default(cuid())
-  seasonNumber  Int
-  title         String?
-  releaseDate   DateTime?
-  watchItemId   String
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
+/// Uploaded cover image of an entry, kept in the database so no extra file storage is needed.
+model WatchCover {
+  watchItemId String    @id
+  mimeType    String
+  data        Bytes
+  updatedAt   DateTime  @updatedAt
 
-  watchItem     WatchItem      @relation(fields: [watchItemId], references: [id], onDelete: Cascade)
-  episodes      WatchEpisode[]
+  watchItem   WatchItem @relation(fields: [watchItemId], references: [id], onDelete: Cascade)
+}
+
+/// Genres the user created for a media type. Genres that only exist on entries are listed by the app as well.
+model WatchGenre {
+  id        String    @id @default(cuid())
+  name      String
+  mediaType MediaType
+  userId    String
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, mediaType, name])
+}
+
+model WatchSeason {
+  id           String    @id @default(cuid())
+  seasonNumber Int
+  title        String?
+  releaseDate  DateTime?
+  watchItemId  String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  watchItem WatchItem      @relation(fields: [watchItemId], references: [id], onDelete: Cascade)
+  episodes  WatchEpisode[]
 
   @@unique([watchItemId, seasonNumber])
   @@index([watchItemId])
 }
 
 model WatchEpisode {
-  id            String       @id @default(cuid())
+  id            String    @id @default(cuid())
   episodeNumber Int
   title         String
   releaseDate   DateTime?
-  watched       Boolean      @default(false)
+  watched       Boolean   @default(false)
   watchedAt     DateTime?
   seasonId      String
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
-  season        WatchSeason  @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  season WatchSeason @relation(fields: [seasonId], references: [id], onDelete: Cascade)
 
   @@unique([seasonId, episodeNumber])
   @@index([seasonId, watched])
 }
 
 model TransitPlace {
-  id          String              @id @default(cuid())
-  name        String
-  icon        String?
-  latitude    Float
-  longitude   Float
-  radiusKm    Float               @default(1.5)
-  userId      String
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  id        String   @id @default(cuid())
+  name      String
+  icon      String?
+  latitude  Float
+  longitude Float
+  radiusKm  Float    @default(1.5)
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   connections TransitConnection[]
@@ -220,19 +248,19 @@ model TransitPlace {
 }
 
 model TransitConnection {
-  id              String       @id @default(cuid())
+  id              String   @id @default(cuid())
   name            String
   icon            String?
   originId        String
   originName      String
   destinationId   String
   destinationName String
-  sortOrder       Int          @default(0)
+  sortOrder       Int      @default(0)
   transitPlaceId  String
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  place           TransitPlace @relation(fields: [transitPlaceId], references: [id], onDelete: Cascade)
+  place TransitPlace @relation(fields: [transitPlaceId], references: [id], onDelete: Cascade)
 
   @@index([transitPlaceId, sortOrder])
 }
@@ -291,7 +319,7 @@ model MonitoredService {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  checks    ServiceCheck[]
+  checks ServiceCheck[]
 }
 
 /// One health check result. Kept for 7 days.
@@ -307,7 +335,7 @@ model ServiceCheck {
   error          String?
   processRunning Boolean?
 
-  service        MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  service MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
   @@index([serviceId, checkedAt])
   @@index([checkedAt])
