@@ -123,6 +123,10 @@ model Birthday {
 model ShoppingList {
   id        String   @id @default(cuid())
   name      String
+  /// Market color as #RRGGBB, picked in the app.
+  color     String?
+  /// Order of the market sections, lowest first.
+  position  Int      @default(0)
   userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -137,7 +141,10 @@ model ShoppingItem {
   id             String   @id @default(cuid())
   name           String
   quantity       String?
+  note           String?
   checked        Boolean  @default(false)
+  /// Marked items are shown first and highlighted.
+  marked         Boolean  @default(false)
   shoppingListId String
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
