@@ -72,6 +72,8 @@ PATCH /api/todos/:id/reopen
 
 `GET /api/todos` supports `status`, `area`, `priorityLane`, `categoryId`, `from`, and `to` query filters.
 
+`POST /api/todos` accepts an optional `externalKey` when the app takes over an entry from the device calendar (Samsung Calendar). The key is unique per user, so a second takeover of the same entry returns the existing todo, and the app hides calendar entries whose key already belongs to a todo.
+
 ## Dashboard
 
 ```http
