@@ -54,6 +54,8 @@ model Todo {
   startAt         DateTime?
   endAt           DateTime?
   reminderAt      DateTime?
+  /// false = no notification at all for this todo (neither at the start nor at reminderAt).
+  reminderEnabled Boolean      @default(true)
   calendarEnabled Boolean      @default(false)
   categoryId      String?
   userId          String

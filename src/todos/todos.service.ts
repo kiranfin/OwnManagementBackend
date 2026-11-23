@@ -60,6 +60,7 @@ export class TodosService {
         externalKey: dto.externalKey,
         priorityLane: dto.priorityLane,
         reminderAt: this.toDate(dto.reminderAt),
+        reminderEnabled: dto.reminderEnabled,
         startAt: this.toDate(dto.startAt),
         title: dto.title,
         userId
@@ -180,6 +181,7 @@ export class TodosService {
     if ("startAt" in dto) data.startAt = this.toDate(dto.startAt);
     if ("endAt" in dto) data.endAt = this.toDate(dto.endAt);
     if ("reminderAt" in dto) data.reminderAt = this.toDate(dto.reminderAt);
+    if ("reminderEnabled" in dto) data.reminderEnabled = dto.reminderEnabled;
     if ("calendarEnabled" in dto) data.calendarEnabled = dto.calendarEnabled;
     if ("categoryId" in dto) data.category = dto.categoryId ? { connect: { id: dto.categoryId } } : { disconnect: true };
 

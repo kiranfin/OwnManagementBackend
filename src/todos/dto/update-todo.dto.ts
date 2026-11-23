@@ -36,6 +36,11 @@ export class UpdateTodoDto {
   @IsDateString()
   reminderAt?: string | null;
 
+  /** false = no notification for this todo. */
+  @IsOptional()
+  @IsBoolean()
+  reminderEnabled?: boolean;
+
   @IsOptional()
   @IsBoolean()
   calendarEnabled?: boolean;
