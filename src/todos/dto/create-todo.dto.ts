@@ -38,4 +38,10 @@ export class CreateTodoDto {
   @IsOptional()
   @IsString()
   categoryId?: string;
+
+  /** Key of the device calendar event this todo is taken over from. A second takeover returns the existing todo. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  externalKey?: string;
 }

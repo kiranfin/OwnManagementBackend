@@ -41,6 +41,15 @@ export class TodosService {
 
     this.ensureValidTimeRange(this.toDate(dto.startAt), this.toDate(dto.endAt));
 
+    // A calendar entry is taken over only once, so a double tap never creates two todos.
+    if (dto.externalKey) {
+      const existing = await this.prisma.todo.findFirst({
+        include: { category: true },
+        where: { externalKey: dto.externalKey, userId }
+      });
+      if (existing) return existing;
+    }
+
     return this.prisma.todo.create({
       data: {
         area: dto.area,
@@ -48,6 +57,7 @@ export class TodosService {
         categoryId: dto.categoryId,
         description: dto.description,
         endAt: this.toDate(dto.endAt),
+        externalKey: dto.externalKey,
         priorityLane: dto.priorityLane,
         reminderAt: this.toDate(dto.reminderAt),
         startAt: this.toDate(dto.startAt),

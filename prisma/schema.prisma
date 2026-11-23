@@ -60,10 +60,13 @@ model Todo {
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   completedAt     DateTime?
+  /// Key of the device calendar event (Samsung Calendar) this todo was taken over from.
+  externalKey     String?
 
   category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, externalKey])
   @@index([userId, status])
   @@index([userId, startAt])
   @@index([categoryId])
