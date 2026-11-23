@@ -11,12 +11,17 @@ import { CreateWatchSeasonDto } from "./dto/create-watch-season.dto";
 import { UpdateWatchEpisodeDto } from "./dto/update-watch-episode.dto";
 import { UpdateWatchItemDto } from "./dto/update-watch-item.dto";
 import { UpdateWatchSeasonDto } from "./dto/update-watch-season.dto";
+import { WatchLookupDetailsQueryDto, WatchLookupQueryDto } from "./dto/watch-lookup-query.dto";
+import { WatchLookupService } from "./lookup/watch-lookup.service";
 import { WatchlistService } from "./watchlist.service";
 
 @UseGuards(JwtAuthGuard)
 @Controller("watchlist")
 export class WatchlistController {
-  constructor(private readonly watchlistService: WatchlistService) {}
+  constructor(
+    private readonly watchlistService: WatchlistService,
+    private readonly lookupService: WatchLookupService
+  ) {}
 
   @Get()
   findItems(@CurrentUser() user: AuthenticatedUser) {
@@ -26,6 +31,18 @@ export class WatchlistController {
   @Post()
   createItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWatchItemDto) {
     return this.watchlistService.createItem(user.id, dto);
+  }
+
+  /** Searches public movie, series and anime databases to fill in a new entry. */
+  @Get("lookup")
+  lookup(@CurrentUser() user: AuthenticatedUser, @Query() query: WatchLookupQueryDto) {
+    return this.lookupService.search(user.id, query);
+  }
+
+  /** Genres and release date of a picked search result that has `needsDetails` set. */
+  @Get("lookup/details")
+  lookupDetails(@CurrentUser() user: AuthenticatedUser, @Query() query: WatchLookupDetailsQueryDto) {
+    return this.lookupService.details(user.id, query.id);
   }
 
   @Get("genres")
