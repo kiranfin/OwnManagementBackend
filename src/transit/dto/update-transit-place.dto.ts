@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { IsNumber, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
 
 export class UpdateTransitPlaceDto {
   @IsOptional()
@@ -32,4 +32,11 @@ export class UpdateTransitPlaceDto {
   @Min(0.1)
   @Max(50)
   radiusKm?: number;
+
+  /** Minutes to walk to the stops of this place. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(120)
+  walkMinutes?: number | null;
 }

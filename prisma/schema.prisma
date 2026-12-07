@@ -243,15 +243,17 @@ model WatchEpisode {
 }
 
 model TransitPlace {
-  id        String   @id @default(cuid())
-  name      String
-  icon      String?
-  latitude  Float
-  longitude Float
-  radiusKm  Float    @default(1.5)
-  userId    String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  name        String
+  icon        String?
+  latitude    Float
+  longitude   Float
+  radiusKm    Float    @default(1.5)
+  /// Minutes it takes to walk to the stops of this place, null when not set.
+  walkMinutes Int?
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   connections TransitConnection[]

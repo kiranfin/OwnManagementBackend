@@ -155,6 +155,23 @@ PATCH /api/shopping-items/:id/uncheck
 
 Shopping lists and items require an access token. Open shopping items appear in the Today dashboard shopping preview.
 
+## Transit
+
+```http
+GET /api/transit/active?latitude=48.7&longitude=9.1
+GET /api/transit/overview
+GET /api/transit/stops/search?query=Hauptbahnhof
+GET /api/transit/places
+POST /api/transit/places
+PATCH /api/transit/places/:id
+DELETE /api/transit/places/:id
+POST /api/transit/places/:placeId/connections
+PATCH /api/transit/connections/:id
+DELETE /api/transit/connections/:id
+```
+
+Transit endpoints require an access token. Live data comes from the VVS EFA API (`src/transit/efa-*.ts`). A place can carry `walkMinutes` (0 to 120, `null` when not set): the minutes it takes to walk to its stops. The backend only stores it, the app subtracts it from the departure of each connection to show when to leave.
+
 ## Server
 
 ```http
