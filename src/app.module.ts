@@ -11,6 +11,7 @@ import { HealthController } from "./health/health.controller";
 import { NewsModule } from "./news/news.module";
 import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
+import { PushModule } from "./push/push.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ServerModule } from "./server/server.module";
 import { ShoppingModule } from "./shopping/shopping.module";
@@ -36,6 +37,7 @@ import { WeatherModule } from "./weather/weather.module";
     NewsModule,
     NotesModule,
     PrismaModule,
+    PushModule,
     ServerModule,
     ShoppingModule,
     TodosModule,

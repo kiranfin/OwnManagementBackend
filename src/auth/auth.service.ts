@@ -114,7 +114,7 @@ export class AuthService {
 
   async updateMe(userId: string, dto: UpdateProfileDto) {
     return this.prisma.user.update({
-      data: { displayName: dto.displayName },
+      data: { displayName: dto.displayName, pushSharedEnabled: dto.pushSharedEnabled },
       select: this.userSelect(),
       where: { id: userId }
     });
@@ -189,7 +189,8 @@ export class AuthService {
     return {
       displayName: true,
       email: true,
-      id: true
+      id: true,
+      pushSharedEnabled: true
     } as const;
   }
 }

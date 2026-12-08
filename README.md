@@ -42,7 +42,7 @@ GET /api/auth/me
 PATCH /api/auth/me
 ```
 
-`PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees.
+`PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees, and `pushSharedEnabled` (`true` by default) for push messages about the other member's changes. Both fields are optional, the response is the user with both.
 
 `/api/auth/logout` and `/api/auth/me` require an access token:
 
@@ -188,7 +188,24 @@ Rules:
 - The order of shared markets is shared, reordering changes it for both.
 - Routines can be assigned to a member (`assigneeId`, null = both) and can rotate (`rotate: true`): after each completion the routine goes to the member who did not complete it, so doing someone else's turn passes it back. Both only work on shared routines, rotation needs exactly two members. The dashboard only lists routines assigned to the user or to both.
 - Leaving: shared routines and markets stay with the household, routines assigned to the leaver become "both" and rotation is switched off. If the owner leaves, the other member becomes owner. If nobody is left, the household is deleted and its shared entries become private entries of the last member.
-- Limits: one household per user, at most two members (the data model allows more), no push notifications yet.
+- Limits: one household per user, at most two members (the data model allows more), push messages go to Android devices only.
+
+### Push notifications
+
+```text
+PUT    /api/push/devices         { "token": "ExponentPushToken[...]", "platform": "android" }
+DELETE /api/push/devices/:token
+```
+
+- The app registers its Expo push token after login and removes it on logout. A token belongs to one user: registering it again moves it to the signed in user.
+- Messages go out through the Expo push API (`https://exp.host/--/api/v2/push/send`, batches of 100, plain `fetch`, no extra dependency) on the Android channel `shared-household`. Tokens the push service reports as `DeviceNotRegistered` are deleted. Tokens are never logged, and a failed push never fails the request behind it.
+- Messages for the other member of a household, only for shared entries and never for your own action, and only when their `pushSharedEnabled` is true:
+  - items added to a shared market: one message per person and market, sent 2 minutes after the last item ("Lea hat 3 Einträge zu Rewe hinzugefügt", one item: "Lea hat Milch zu Rewe hinzugefügt"). The waiting messages are kept in memory (one backend instance) and are lost on a restart;
+  - a routine completed by the other person ("Lea hat Bad putzen erledigt");
+  - a routine handed to you by rotation or assignment ("Du bist dran: Bad putzen");
+  - the other person joins or leaves the household.
+- The data of a message is `{ module: "shopping" | "household", id? }`, the app opens the matching screen from it.
+- Needs once, by hand: FCM credentials for `com.ownmanagement.app` uploaded to EAS (`eas credentials`) and a new dev build of the app. Without them the app cannot get a push token and nothing is sent.
 
 Manual checks against a local backend with two accounts: create invite, preview, join; a third account gets 409; expired and used codes give 404; user B sees A's shared entries but never A's private ones, also not by direct id (404); switching to private as the non-creator gives 403; leave and rejoin; the last member leaving turns shared entries private for them.
 

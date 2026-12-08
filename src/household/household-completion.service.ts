@@ -2,6 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { personSelect, toPersonRef } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
+import { SharedEventsService } from "../push/shared-events.service";
 import { COMPLETIONS_DEFAULT_LIMIT, ListCompletionsQueryDto } from "./dto/list-completions-query.dto";
 import { HouseholdService } from "./household.service";
 import { taskInclude, toTaskResponse } from "./household-task.mapper";
@@ -13,7 +14,8 @@ import { nextAssignee } from "./rotation";
 export class HouseholdCompletionService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly householdService: HouseholdService
+    private readonly householdService: HouseholdService,
+    private readonly events: SharedEventsService
   ) {}
 
   async complete(userId: string, id: string) {
@@ -43,6 +45,8 @@ export class HouseholdCompletionService {
 
       return tx.householdTask.update({ data, include: taskInclude, where: { id } });
     });
+
+    this.events.routineCompleted({ actorId: userId, task: updated });
 
     return toTaskResponse(updated);
   }

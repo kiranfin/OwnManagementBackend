@@ -25,6 +25,7 @@ model User {
   lastCompletedTasks       HouseholdTask[]           @relation("HouseholdTaskLastCompleter")
   householdTaskCompletions HouseholdTaskCompletion[]
   householdMember          HouseholdMember?
+  pushDevices              PushDevice[]
   createdShoppingItems     ShoppingItem[]            @relation("ShoppingItemCreator")
   checkedShoppingItems     ShoppingItem[]            @relation("ShoppingItemChecker")
   notes                    Note[]
@@ -160,6 +161,20 @@ model HouseholdInvite {
   household Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+}
+
+/// An Expo push token of one device. A token belongs to the last user who signed in on that device.
+model PushDevice {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  platform   String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// One completion of a household task, the source of the history and of "done by".

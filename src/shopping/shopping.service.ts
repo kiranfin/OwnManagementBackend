@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { AccessService } from "../households/access.service";
 import { resolveHouseholdId } from "../households/sharing";
 import { PrismaService } from "../prisma/prisma.service";
+import { SharedEventsService } from "../push/shared-events.service";
 import { CreateShoppingItemDto } from "./dto/create-shopping-item.dto";
 import { CreateShoppingListDto } from "./dto/create-shopping-list.dto";
 import { ReorderShoppingListsDto } from "./dto/reorder-shopping-lists.dto";
@@ -19,7 +20,8 @@ import { itemInclude, listInclude, toItemResponse, toListResponse } from "./shop
 export class ShoppingService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: AccessService
+    private readonly access: AccessService,
+    private readonly events: SharedEventsService
   ) {}
 
   async findLists(userId: string) {
@@ -125,12 +127,13 @@ export class ShoppingService {
   }
 
   async createItem(userId: string, shoppingListId: string, dto: CreateShoppingItemDto) {
-    await this.ensureListExists(userId, shoppingListId);
+    const list = await this.ensureListExists(userId, shoppingListId);
 
     const item = await this.prisma.shoppingItem.create({
       data: { ...this.toItemCreateData(dto, userId), shoppingListId },
       include: itemInclude
     });
+    this.events.itemAdded({ actorId: userId, householdId: list.householdId, itemName: item.name, listId: list.id, listName: list.name });
 
     return toItemResponse(item);
   }

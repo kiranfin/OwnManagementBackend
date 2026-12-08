@@ -4,6 +4,7 @@ import { AccessService } from "../households/access.service";
 import { resolveHouseholdId } from "../households/sharing";
 import { HOUSEHOLD_ROTATION_SIZE } from "../households/household.constants";
 import { PrismaService } from "../prisma/prisma.service";
+import { SharedEventsService } from "../push/shared-events.service";
 import { CreateHouseholdTaskDto } from "./dto/create-household-task.dto";
 import { UpdateHouseholdTaskDto } from "./dto/update-household-task.dto";
 import { taskInclude, toTaskResponse } from "./household-task.mapper";
@@ -14,7 +15,8 @@ import { validateInterval } from "./recurrence";
 export class HouseholdService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: AccessService
+    private readonly access: AccessService,
+    private readonly events: SharedEventsService
   ) {}
 
   async findAll(userId: string) {
@@ -64,6 +66,7 @@ export class HouseholdService {
       },
       include: taskInclude
     });
+    this.events.routineAssigned({ actorId: userId, previousAssigneeId: null, task });
 
     return toTaskResponse(task);
   }
@@ -97,6 +100,7 @@ export class HouseholdService {
       include: taskInclude,
       where: { id }
     });
+    this.events.routineAssigned({ actorId: userId, previousAssigneeId: existing.assigneeId, task });
 
     return toTaskResponse(task);
   }

@@ -8,6 +8,7 @@ import {
 import { HouseholdRole, Prisma } from "@prisma/client";
 import { displayNameOf, personSelect } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
+import { SharedEventsService } from "../push/shared-events.service";
 import { AttemptLimiter } from "./attempt-limiter";
 import {
   buildInviteLink,
@@ -38,7 +39,10 @@ type HouseholdWithMembers = Prisma.HouseholdGetPayload<{ include: typeof househo
 export class HouseholdsService {
   private readonly inviteLimiter = new AttemptLimiter(INVITE_ATTEMPT_LIMIT, INVITE_ATTEMPT_WINDOW_MS);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly events: SharedEventsService
+  ) {}
 
   /** The household of the user with its members, or null. */
   async getMine(userId: string) {
@@ -110,7 +114,10 @@ export class HouseholdsService {
       });
     });
 
-    return this.getMine(userId);
+    const household = await this.getMine(userId);
+    if (household) this.events.memberJoined(household.id, userId);
+
+    return household;
   }
 
   async leave(userId: string) {
@@ -119,6 +126,7 @@ export class HouseholdsService {
     if (!member) throw new BadRequestException(NOT_MEMBER_MESSAGE);
 
     await this.prisma.$transaction((tx) => detachMember(tx, member));
+    this.events.memberLeft(member.householdId, userId);
 
     return { success: true };
   }
