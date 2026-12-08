@@ -5,7 +5,9 @@ import {
   Injectable,
   NotFoundException
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { HouseholdRole, Prisma } from "@prisma/client";
+import type { AppEnv } from "../config/env.validation";
 import { displayNameOf, personSelect } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
 import { SharedEventsService } from "../push/shared-events.service";
@@ -41,7 +43,8 @@ export class HouseholdsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly events: SharedEventsService
+    private readonly events: SharedEventsService,
+    private readonly config: ConfigService<AppEnv, true>
   ) {}
 
   /** The household of the user with its members, or null. */
@@ -74,7 +77,7 @@ export class HouseholdsService {
       })
     ]);
 
-    return { code, expiresAt, link: buildInviteLink(code) };
+    return { code, expiresAt, link: buildInviteLink(code, this.config.get("PUBLIC_BASE_URL", { infer: true })) };
   }
 
   /** Shows who invited, so the person can check the code before joining. */

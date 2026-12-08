@@ -177,7 +177,7 @@ DELETE /api/households/members/:userId
 ```
 
 - `GET /api/households/me` returns `{ id, members: [{ id, displayName, email, role }] }` or `null`.
-- `POST /api/households/invites` creates the household when needed and returns `{ code, expiresAt, link }`. The code has 6 characters (no `0 O 1 I L`), is valid for 48 hours and works once. Only the newest code of a household is valid. The database stores only its hash. `link` is `ownmanagement://haushalt/beitreten/<code>`. 409 when the household already has two members.
+- `POST /api/households/invites` creates the household when needed and returns `{ code, expiresAt, link }`. The code has 6 characters (no `0 O 1 I L`), is valid for 48 hours and works once. Only the newest code of a household is valid. The database stores only its hash. `link` is `<PUBLIC_BASE_URL>/join/<code>` (clickable in chats), or `ownmanagement://join/<code>` when `PUBLIC_BASE_URL` is not set. 409 when the household already has two members.
 - `GET /api/households/invites/:code` returns `{ inviterName, expiresAt }` so the joining person can check the code. 404 `Code ungültig oder abgelaufen` for unknown, used or expired codes.
 - `POST /api/households/join` with `{ "code": "ABC234" }` (case insensitive) adds the user. Preview and join together allow 10 attempts per user and 10 minutes (in memory, one backend instance), then 429 `Zu viele Versuche. Warte ein paar Minuten.`
 - `POST /api/households/leave` and `DELETE /api/households/members/:userId` (owner only) remove a member.
@@ -189,6 +189,8 @@ Rules:
 - Routines can be assigned to a member (`assigneeId`, null = both) and can rotate (`rotate: true`): after each completion the routine goes to the member who did not complete it, so doing someone else's turn passes it back. Both only work on shared routines, rotation needs exactly two members. The dashboard only lists routines assigned to the user or to both.
 - Leaving: shared routines and markets stay with the household, routines assigned to the leaver become "both" and rotation is switched off. If the owner leaves, the other member becomes owner. If nobody is left, the household is deleted and its shared entries become private entries of the last member.
 - Limits: one household per user, at most two members (the data model allows more), push messages go to Android devices only.
+
+`GET /join/<code>` (no `/api` prefix, no login) is the page behind the invite link. It tries to open the app through `ownmanagement://join/<code>` and shows the code for people without the app. It does not look the code up. The reverse proxy must forward `/join/` to the backend next to `/api/`, and `PUBLIC_BASE_URL` (for example `https://your-server.example.com`) must be set in `.env`.
 
 ### Push notifications
 

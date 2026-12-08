@@ -38,7 +38,11 @@ describe("invite codes", () => {
     expect(isValidInviteCode("ABCDEFG")).toBe(false);
   });
 
-  it("builds the deep link", () => {
-    expect(buildInviteLink("ABC234")).toBe("ownmanagement://haushalt/beitreten/ABC234");
+  it("builds an https link when the public address is known", () => {
+    expect(buildInviteLink("ABC234", "https://example.com")).toBe("https://example.com/join/ABC234");
+  });
+
+  it("falls back to the app link without a public address", () => {
+    expect(buildInviteLink("ABC234")).toBe("ownmanagement://join/ABC234");
   });
 });
