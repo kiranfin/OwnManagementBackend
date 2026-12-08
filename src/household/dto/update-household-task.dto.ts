@@ -37,4 +37,17 @@ export class UpdateHouseholdTaskDto {
   @IsOptional()
   @IsDateString()
   reminderAt?: string | null;
+
+  /** Switch between private and shared. Only the creator may make a shared routine private. */
+  @IsOptional()
+  @IsBoolean()
+  shared?: boolean;
+
+  @IsOptional()
+  @IsString()
+  assigneeId?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  rotate?: boolean;
 }

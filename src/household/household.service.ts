@@ -1,86 +1,123 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { Prisma, RecurrenceType } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { AccessService } from "../households/access.service";
+import { resolveHouseholdId } from "../households/sharing";
+import { HOUSEHOLD_ROTATION_SIZE } from "../households/household.constants";
 import { PrismaService } from "../prisma/prisma.service";
+import { SharedEventsService } from "../push/shared-events.service";
 import { CreateHouseholdTaskDto } from "./dto/create-household-task.dto";
 import { UpdateHouseholdTaskDto } from "./dto/update-household-task.dto";
+import { taskInclude, toTaskResponse } from "./household-task.mapper";
+import { validateInterval } from "./recurrence";
 
+/** Routines (household tasks), private to one user or shared with the household. */
 @Injectable()
 export class HouseholdService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: AccessService,
+    private readonly events: SharedEventsService
+  ) {}
 
-  findAll(userId: string) {
-    return this.prisma.householdTask.findMany({
+  async findAll(userId: string) {
+    const householdId = await this.access.householdIdOf(userId);
+    const tasks = await this.prisma.householdTask.findMany({
+      include: taskInclude,
       orderBy: [{ nextDueAt: "asc" }, { createdAt: "desc" }],
-      where: { userId }
+      where: this.access.taskWhere(userId, householdId)
     });
+
+    return tasks.map(toTaskResponse);
   }
 
   async findOne(userId: string, id: string) {
-    return this.ensureTaskExists(userId, id);
+    return toTaskResponse(await this.findVisibleTask(userId, id));
   }
 
-  create(userId: string, dto: CreateHouseholdTaskDto) {
-    this.validateInterval(dto.recurrenceType, dto.interval);
+  async create(userId: string, dto: CreateHouseholdTaskDto) {
+    validateInterval(dto.recurrenceType, dto.interval);
 
-    return this.prisma.householdTask.create({
+    const memberOf = await this.access.householdIdOf(userId);
+    // New entries are shared while the user is in a household, unless they say otherwise.
+    const householdId = resolveHouseholdId({
+      actorHouseholdId: memberOf,
+      actorId: userId,
+      creatorId: userId,
+      currentHouseholdId: null,
+      shared: dto.shared ?? memberOf !== null
+    });
+
+    await this.validateSharing(householdId, dto.assigneeId, dto.rotate === true);
+
+    const task = await this.prisma.householdTask.create({
       data: {
+        assigneeId: dto.assigneeId ?? null,
         description: dto.description,
+        householdId,
         icon: dto.icon,
         interval: dto.interval,
         nextDueAt: this.toDate(dto.nextDueAt),
         recurrenceType: dto.recurrenceType,
         reminderAt: this.toDate(dto.reminderAt),
         reminderEnabled: dto.reminderEnabled,
+        rotate: dto.rotate ?? false,
         title: dto.title,
         userId
-      }
+      },
+      include: taskInclude
     });
+    this.events.routineAssigned({ actorId: userId, previousAssigneeId: null, task });
+
+    return toTaskResponse(task);
   }
 
   async update(userId: string, id: string, dto: UpdateHouseholdTaskDto) {
-    const existingTask = await this.ensureTaskExists(userId, id);
-    const recurrenceType = dto.recurrenceType ?? existingTask.recurrenceType;
-    const interval = dto.interval === undefined ? existingTask.interval : dto.interval;
+    const existing = await this.findVisibleTask(userId, id);
+    const recurrenceType = dto.recurrenceType ?? existing.recurrenceType;
+    const interval = dto.interval === undefined ? existing.interval : dto.interval;
 
-    this.validateInterval(recurrenceType, interval);
+    validateInterval(recurrenceType, interval);
 
-    return this.prisma.householdTask.update({
-      data: this.toUpdateData(dto),
+    const householdId = resolveHouseholdId({
+      actorHouseholdId: await this.access.householdIdOf(userId),
+      actorId: userId,
+      creatorId: existing.userId,
+      currentHouseholdId: existing.householdId,
+      shared: dto.shared
+    });
+    const madePrivate = existing.householdId !== null && householdId === null;
+
+    await this.validateSharing(householdId, dto.assigneeId, dto.rotate === true);
+
+    const task = await this.prisma.householdTask.update({
+      data: {
+        ...this.toUpdateData(dto),
+        // A private routine has no assignee and nothing to rotate.
+        assigneeId: madePrivate ? null : dto.assigneeId === undefined ? existing.assigneeId : dto.assigneeId,
+        householdId,
+        rotate: madePrivate ? false : (dto.rotate ?? existing.rotate)
+      },
+      include: taskInclude,
       where: { id }
     });
+    this.events.routineAssigned({ actorId: userId, previousAssigneeId: existing.assigneeId, task });
+
+    return toTaskResponse(task);
   }
 
   async remove(userId: string, id: string) {
-    await this.ensureTaskExists(userId, id);
-
-    await this.prisma.householdTask.delete({
-      where: { id }
-    });
+    await this.findVisibleTask(userId, id);
+    await this.prisma.householdTask.delete({ where: { id } });
 
     return { success: true };
   }
 
-  async complete(userId: string, id: string) {
-    const task = await this.ensureTaskExists(userId, id);
-    const completedAt = new Date();
-    let nextDueAt = this.calculateNextDueAt(task.nextDueAt ?? completedAt, task.recurrenceType, task.interval);
-
-    while (nextDueAt <= completedAt) {
-      nextDueAt = this.calculateNextDueAt(nextDueAt, task.recurrenceType, task.interval);
-    }
-
-    return this.prisma.householdTask.update({
-      data: {
-        lastCompletedAt: completedAt,
-        nextDueAt
-      },
-      where: { id }
-    });
-  }
-
-  private async ensureTaskExists(userId: string, id: string) {
+  /** The routine when the user may see it (own private one or shared with their household), else 404. */
+  async findVisibleTask(userId: string, id: string) {
+    const householdId = await this.access.householdIdOf(userId);
     const task = await this.prisma.householdTask.findFirst({
-      where: { id, userId }
+      include: taskInclude,
+      where: { id, ...this.access.taskWhere(userId, householdId) }
     });
 
     if (!task) {
@@ -90,40 +127,22 @@ export class HouseholdService {
     return task;
   }
 
-  private calculateNextDueAt(from: Date, recurrenceType: RecurrenceType, interval?: number | null) {
-    const nextDueAt = new Date(from);
-
-    if (recurrenceType === RecurrenceType.DAILY) {
-      nextDueAt.setDate(nextDueAt.getDate() + 1);
-      return nextDueAt;
+  /** Assignee and rotation only make sense on shared routines, rotation needs exactly two people. */
+  private async validateSharing(householdId: string | null, assigneeId: string | null | undefined, rotate: boolean) {
+    if (assigneeId) {
+      if (!householdId) throw new BadRequestException("Zuständigkeit gibt es nur bei geteilten Routinen");
+      await this.access.assertMember(householdId, assigneeId);
     }
 
-    if (recurrenceType === RecurrenceType.WEEKLY) {
-      nextDueAt.setDate(nextDueAt.getDate() + 7);
-      return nextDueAt;
-    }
-
-    if (recurrenceType === RecurrenceType.MONTHLY) {
-      nextDueAt.setMonth(nextDueAt.getMonth() + 1);
-      return nextDueAt;
-    }
-
-    if (!interval || interval <= 0) {
-      throw new BadRequestException("interval is required for CUSTOM_INTERVAL recurrence");
-    }
-
-    nextDueAt.setDate(nextDueAt.getDate() + interval);
-    return nextDueAt;
-  }
-
-  private validateInterval(recurrenceType: RecurrenceType, interval?: number | null) {
-    if (recurrenceType === RecurrenceType.CUSTOM_INTERVAL && (!interval || interval <= 0)) {
-      throw new BadRequestException("interval is required for CUSTOM_INTERVAL recurrence");
+    if (rotate) {
+      if (!householdId || (await this.access.memberCount(householdId)) !== HOUSEHOLD_ROTATION_SIZE) {
+        throw new BadRequestException("Abwechselnd geht nur geteilt mit einer zweiten Person");
+      }
     }
   }
 
-  private toUpdateData(dto: UpdateHouseholdTaskDto): Prisma.HouseholdTaskUpdateInput {
-    const data: Prisma.HouseholdTaskUpdateInput = {};
+  private toUpdateData(dto: UpdateHouseholdTaskDto): Prisma.HouseholdTaskUncheckedUpdateInput {
+    const data: Prisma.HouseholdTaskUncheckedUpdateInput = {};
 
     if (dto.title !== undefined) data.title = dto.title;
     if (dto.description !== undefined) data.description = dto.description;

@@ -1,26 +1,33 @@
 import { Injectable } from "@nestjs/common";
-import { PriorityLane, Todo, TodoStatus } from "@prisma/client";
+import { Prisma, PriorityLane, Todo, TodoStatus } from "@prisma/client";
+import { taskInclude, toTaskResponse } from "../household/household-task.mapper";
+import { AccessService } from "../households/access.service";
 import { PrismaService } from "../prisma/prisma.service";
+import { itemInclude, itemOrder, toListResponse } from "../shopping/shopping.mapper";
 
 type TodoWithCategory = Awaited<ReturnType<DashboardService["findOpenTodos"]>>[number];
 
 @Injectable()
 export class DashboardService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: AccessService
+  ) {}
 
   async getToday(userId: string) {
     const today = this.getTodayRange();
     const now = new Date();
+    const householdId = await this.access.householdIdOf(userId);
 
     const [openTodos, overdueTodos, dueTodayTodos, householdDueToday, householdOverdue, pinnedNotes, shoppingLists] =
       await Promise.all([
         this.findOpenTodos(userId),
         this.findOverdueTodos(userId, today.start),
         this.findDueTodayTodos(userId, today.start, today.end),
-        this.findHouseholdDueToday(userId, today.start, now),
-        this.findHouseholdOverdue(userId, today.start),
+        this.findHouseholdDueToday(userId, householdId, today.start, now),
+        this.findHouseholdOverdue(userId, householdId, today.start),
         this.findPinnedNotes(userId),
-        this.findShoppingPreview(userId)
+        this.findShoppingPreview(userId, householdId)
       ]);
 
     return {
@@ -33,11 +40,11 @@ export class DashboardService {
         dueToday: dueTodayTodos
       },
       household: {
-        dueToday: householdDueToday,
-        overdue: householdOverdue
+        dueToday: householdDueToday.map(toTaskResponse),
+        overdue: householdOverdue.map(toTaskResponse)
       },
       shopping: {
-        preview: shoppingLists
+        preview: shoppingLists.map(toListResponse)
       },
       notes: {
         pinned: pinnedNotes
@@ -90,27 +97,36 @@ export class DashboardService {
     });
   }
 
-  private findHouseholdDueToday(userId: string, todayStart: Date, now: Date) {
+  private findHouseholdDueToday(userId: string, householdId: string | null, todayStart: Date, now: Date) {
     return this.prisma.householdTask.findMany({
+      include: taskInclude,
       orderBy: [{ nextDueAt: "asc" }, { createdAt: "desc" }],
       where: {
+        AND: [this.householdTasksForUser(userId, householdId)],
         nextDueAt: {
           gte: todayStart,
           lte: now
-        },
-        userId
+        }
       }
     });
   }
 
-  private findHouseholdOverdue(userId: string, todayStart: Date) {
+  private findHouseholdOverdue(userId: string, householdId: string | null, todayStart: Date) {
     return this.prisma.householdTask.findMany({
+      include: taskInclude,
       orderBy: [{ nextDueAt: "asc" }, { createdAt: "desc" }],
       where: {
-        nextDueAt: { lt: todayStart },
-        userId
+        AND: [this.householdTasksForUser(userId, householdId)],
+        nextDueAt: { lt: todayStart }
       }
     });
+  }
+
+  /** Routines the user has to do: visible to them and assigned to them or to both. */
+  private householdTasksForUser(userId: string, householdId: string | null): Prisma.HouseholdTaskWhereInput {
+    return {
+      AND: [this.access.taskWhere(userId, householdId), { OR: [{ assigneeId: null }, { assigneeId: userId }] }]
+    };
   }
 
   private findPinnedNotes(userId: string) {
@@ -124,18 +140,19 @@ export class DashboardService {
     });
   }
 
-  private findShoppingPreview(userId: string) {
+  private findShoppingPreview(userId: string, householdId: string | null) {
     return this.prisma.shoppingList.findMany({
       include: {
         items: {
-          orderBy: [{ createdAt: "asc" }],
+          include: itemInclude,
+          orderBy: itemOrder,
           take: 5,
           where: { checked: false }
         }
       },
       orderBy: [{ updatedAt: "desc" }],
       take: 5,
-      where: { userId }
+      where: this.access.listWhere(userId, householdId)
     });
   }
 

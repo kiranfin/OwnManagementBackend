@@ -6,10 +6,12 @@ import { CanteenModule } from "./canteen/canteen.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HouseholdModule } from "./household/household.module";
+import { HouseholdsModule } from "./households/households.module";
 import { HealthController } from "./health/health.controller";
 import { NewsModule } from "./news/news.module";
 import { NotesModule } from "./notes/notes.module";
 import { validateEnv } from "./config/env.validation";
+import { PushModule } from "./push/push.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { ServerModule } from "./server/server.module";
 import { ShoppingModule } from "./shopping/shopping.module";
@@ -31,9 +33,11 @@ import { WeatherModule } from "./weather/weather.module";
     CategoriesModule,
     DashboardModule,
     HouseholdModule,
+    HouseholdsModule,
     NewsModule,
     NotesModule,
     PrismaModule,
+    PushModule,
     ServerModule,
     ShoppingModule,
     TodosModule,
