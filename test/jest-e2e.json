@@ -1,0 +1,11 @@
+{
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testRegex": "test/.*[.]e2e-spec[.]ts$",
+  "transform": {
+    "^.+[.]ts$": ["ts-jest", { "tsconfig": "test/tsconfig.json" }]
+  },
+  "globalSetup": "<rootDir>/test/global-setup.ts",
+  "setupFiles": ["<rootDir>/test/e2e-env.ts"],
+  "maxWorkers": 1
+}
