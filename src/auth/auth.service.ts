@@ -5,6 +5,7 @@ import { compare, hash } from "bcryptjs";
 import { PrismaService } from "../prisma/prisma.service";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
+import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { AuthenticatedUser } from "./types/authenticated-user.type";
 import { JwtPayload } from "./types/jwt-payload.type";
 
@@ -109,6 +110,14 @@ export class AuthService {
     }
 
     return user;
+  }
+
+  async updateMe(userId: string, dto: UpdateProfileDto) {
+    return this.prisma.user.update({
+      data: { displayName: dto.displayName },
+      select: this.userSelect(),
+      where: { id: userId }
+    });
   }
 
   async verifyAccessToken(token: string): Promise<AuthenticatedUser> {

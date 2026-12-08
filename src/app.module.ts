@@ -6,6 +6,7 @@ import { CanteenModule } from "./canteen/canteen.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
 import { HouseholdModule } from "./household/household.module";
+import { HouseholdsModule } from "./households/households.module";
 import { HealthController } from "./health/health.controller";
 import { NewsModule } from "./news/news.module";
 import { NotesModule } from "./notes/notes.module";
@@ -31,6 +32,7 @@ import { WeatherModule } from "./weather/weather.module";
     CategoriesModule,
     DashboardModule,
     HouseholdModule,
+    HouseholdsModule,
     NewsModule,
     NotesModule,
     PrismaModule,

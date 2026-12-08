@@ -1,15 +1,20 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { CreateHouseholdTaskDto } from "./dto/create-household-task.dto";
+import { ListCompletionsQueryDto } from "./dto/list-completions-query.dto";
 import { UpdateHouseholdTaskDto } from "./dto/update-household-task.dto";
+import { HouseholdCompletionService } from "./household-completion.service";
 import { HouseholdService } from "./household.service";
 
 @UseGuards(JwtAuthGuard)
 @Controller("household")
 export class HouseholdController {
-  constructor(private readonly householdService: HouseholdService) {}
+  constructor(
+    private readonly householdService: HouseholdService,
+    private readonly completionService: HouseholdCompletionService
+  ) {}
 
   @Get()
   findAll(@CurrentUser() user: AuthenticatedUser) {
@@ -42,6 +47,15 @@ export class HouseholdController {
 
   @Patch(":id/complete")
   complete(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
-    return this.householdService.complete(user.id, id);
+    return this.completionService.complete(user.id, id);
+  }
+
+  @Get(":id/completions")
+  completions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("id") id: string,
+    @Query() query: ListCompletionsQueryDto
+  ) {
+    return this.completionService.listCompletions(user.id, id, query);
   }
 }

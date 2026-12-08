@@ -24,7 +24,7 @@ export class UpdateShoppingItemDto {
   @IsBoolean()
   marked?: boolean;
 
-  /** Moves the item to another market of the same user. */
+  /** Moves the item to another market the user can see. */
   @IsOptional()
   @IsString()
   shoppingListId?: string;

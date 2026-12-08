@@ -1,4 +1,4 @@
-import { IsOptional, IsString, Matches, MaxLength } from "class-validator";
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from "class-validator";
 
 export class UpdateShoppingListDto {
   @IsOptional()
@@ -10,4 +10,9 @@ export class UpdateShoppingListDto {
   @IsString()
   @Matches(/^#[0-9A-Fa-f]{6}$/)
   color?: string;
+
+  /** Switch between private and shared. Only the creator may make a shared market private. */
+  @IsOptional()
+  @IsBoolean()
+  shared?: boolean;
 }

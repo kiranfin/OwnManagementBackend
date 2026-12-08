@@ -13,7 +13,7 @@
     "experimentalDecorators": true,
     "outDir": "dist",
     "rootDir": "src",
-    "types": ["node", "multer"]
+    "types": ["node", "multer", "jest"]
   },
   "include": ["src"]
 }

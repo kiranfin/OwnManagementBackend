@@ -39,7 +39,10 @@ POST /api/auth/login
 POST /api/auth/refresh
 POST /api/auth/logout
 GET /api/auth/me
+PATCH /api/auth/me
 ```
+
+`PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees.
 
 `/api/auth/logout` and `/api/auth/me` require an access token:
 
@@ -100,9 +103,12 @@ POST /api/household
 PATCH /api/household/:id
 DELETE /api/household/:id
 PATCH /api/household/:id/complete
+GET /api/household/:id/completions?limit=20&cursor=
 ```
 
-Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, and `CUSTOM_INTERVAL` recurrence. Completing a task sets `lastCompletedAt` and calculates the next `nextDueAt`.
+Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, and `CUSTOM_INTERVAL` recurrence. Completing a task sets `lastCompletedAt` and `lastCompletedById`, calculates the next `nextDueAt` and adds a history entry. `GET /api/household/:id/completions` returns the history newest first as `{ id, completedAt, user: { id, displayName } | null }[]`; for the next page send the id of the last entry as `cursor`.
+
+Every task response has `householdId`, `shared`, `assignee` (`{ id, displayName }` or null for both), `rotate` and `lastCompletedBy`. See "Geteilter Haushalt" below for sharing, assignment and rotation.
 
 ## Notes
 
@@ -154,6 +160,37 @@ PATCH /api/shopping-items/:id/uncheck
 ```
 
 Shopping lists and items require an access token. Open shopping items appear in the Today dashboard shopping preview.
+
+Market responses have `householdId` and `shared`, item responses have `createdBy`, `checkedBy` (`{ id, displayName }` or null) and `checkedAt`. `PATCH /api/shopping-lists/:id` accepts `shared`.
+
+## Geteilter Haushalt
+
+Two people can share routines (Haushalt) and markets (Einkauf). They form a household group.
+
+```http
+GET /api/households/me
+POST /api/households/invites
+GET /api/households/invites/:code
+POST /api/households/join
+POST /api/households/leave
+DELETE /api/households/members/:userId
+```
+
+- `GET /api/households/me` returns `{ id, members: [{ id, displayName, email, role }] }` or `null`.
+- `POST /api/households/invites` creates the household when needed and returns `{ code, expiresAt, link }`. The code has 6 characters (no `0 O 1 I L`), is valid for 48 hours and works once. Only the newest code of a household is valid. The database stores only its hash. `link` is `ownmanagement://haushalt/beitreten/<code>`. 409 when the household already has two members.
+- `GET /api/households/invites/:code` returns `{ inviterName, expiresAt }` so the joining person can check the code. 404 `Code ungültig oder abgelaufen` for unknown, used or expired codes.
+- `POST /api/households/join` with `{ "code": "ABC234" }` (case insensitive) adds the user. Preview and join together allow 10 attempts per user and 10 minutes (in memory, one backend instance), then 429 `Zu viele Versuche. Warte ein paar Minuten.`
+- `POST /api/households/leave` and `DELETE /api/households/members/:userId` (owner only) remove a member.
+
+Rules:
+
+- Each routine and each market is **private** (`householdId` null, only the creator sees it) or **shared** (visible and editable for both). New entries are shared by default while the user is in a household. `PATCH` with `shared` switches it. Only the creator can make a shared entry private again (403), and sharing needs a household (400). Items stay in a market when it becomes private.
+- The order of shared markets is shared, reordering changes it for both.
+- Routines can be assigned to a member (`assigneeId`, null = both) and can rotate (`rotate: true`): after each completion the routine goes to the member who did not complete it, so doing someone else's turn passes it back. Both only work on shared routines, rotation needs exactly two members. The dashboard only lists routines assigned to the user or to both.
+- Leaving: shared routines and markets stay with the household, routines assigned to the leaver become "both" and rotation is switched off. If the owner leaves, the other member becomes owner. If nobody is left, the household is deleted and its shared entries become private entries of the last member.
+- Limits: one household per user, at most two members (the data model allows more), no push notifications yet.
+
+Manual checks against a local backend with two accounts: create invite, preview, join; a third account gets 409; expired and used codes give 404; user B sees A's shared entries but never A's private ones, also not by direct id (404); switching to private as the non-creator gives 403; leave and rejoin; the last member leaving turns shared entries private for them.
 
 ## Transit
 
