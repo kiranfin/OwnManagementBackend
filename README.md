@@ -29,6 +29,16 @@ npm run db:logs   # follow the database logs
 
 Use `npm run prisma:migrate -- --name <change>` when you change `prisma/schema.prisma`, and `npm run prisma:deploy` to apply existing migrations to a fresh database.
 
+### Tests
+
+```bash
+npm test           # unit tests
+npm run test:e2e   # e2e tests against the real API, needs npm run db:up
+npm run lint       # ESLint with type aware rules, zero warnings allowed
+```
+
+The e2e tests use their own database `own_management_e2e` in the same Docker container (created on the first run), so the development data stays untouched. Point them elsewhere with `E2E_DATABASE_URL`; the database name must contain `e2e`. GitHub Actions runs typecheck, lint, unit tests, build, e2e tests and a Docker build on every push to `main` and `dev` and on pull requests (`.github/workflows/ci.yml`).
+
 The API uses the global prefix `/api`. The first endpoint is `GET /api/health`.
 
 ## Auth
