@@ -79,7 +79,7 @@ const PICTOGRAMS: Record<string, { diet?: CanteenDiet; label?: string }> = {
 const DIET_RANK: Record<CanteenDiet, number> = { fish: 2, meat: 3, vegan: 0, vegetarian: 1 };
 
 function clean(value: string) {
-  return value.replace(/ /g, " ").replace(/\s+/g, " ").trim();
+  return value.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
 /** "VEGANER RENNER" -> "Veganer Renner". */

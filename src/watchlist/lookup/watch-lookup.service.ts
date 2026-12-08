@@ -157,7 +157,7 @@ export class WatchLookupService {
     let details = this.detailsCache.get(imdbId);
     if (!details || details.expiresAt <= now) {
       const value = (await this.movieDetails([imdbId]).catch((error: unknown) => {
-        this.logger.warn(`Wikidata lookup failed: ${error instanceof Error ? error.message : error}`);
+        this.logger.warn(`Wikidata lookup failed: ${error instanceof Error ? error.message : String(error)}`);
         throw new BadGatewayException("Genres und Release Date konnten gerade nicht geladen werden");
       })).get(imdbId) ?? { genres: [], releaseDate: null };
 

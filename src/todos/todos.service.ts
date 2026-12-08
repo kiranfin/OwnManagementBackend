@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { Area, Prisma, TodoStatus } from "@prisma/client";
+import { Prisma, TodoStatus } from "@prisma/client";
 import { CategoriesService } from "../categories/categories.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateTodoDto } from "./dto/create-todo.dto";

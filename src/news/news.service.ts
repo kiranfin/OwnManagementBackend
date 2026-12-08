@@ -101,7 +101,7 @@ export class NewsService {
       .catch((error: unknown) => {
         const stale = this.lastGood.get(feed);
         if (stale) {
-          this.logger.warn(`tagesschau ${feed} failed, serving the last good copy: ${error instanceof Error ? error.message : error}`);
+          this.logger.warn(`tagesschau ${feed} failed, serving the last good copy: ${error instanceof Error ? error.message : String(error)}`);
           return stale;
         }
 

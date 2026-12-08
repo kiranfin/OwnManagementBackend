@@ -1,5 +1,5 @@
 import { PrismaService } from "../prisma/prisma.service";
-import { PushService } from "./push.service";
+import { PushPayload, PushService } from "./push.service";
 import { ITEM_DEBOUNCE_MS, SharedEventsService } from "./shared-events.service";
 
 const lea = { displayName: "Lea", email: "lea@x.de", id: "u2" };
@@ -9,7 +9,7 @@ function setup() {
     householdMember: { findMany: jest.fn().mockResolvedValue([{ userId: "u1" }]) },
     user: { findFirst: jest.fn().mockResolvedValue({ id: "u1" }), findUnique: jest.fn().mockResolvedValue(lea) }
   };
-  const push = { sendToUsers: jest.fn().mockResolvedValue(undefined) };
+  const push = { sendToUsers: jest.fn<Promise<void>, [string[], PushPayload]>().mockResolvedValue(undefined) };
   const service = new SharedEventsService(prisma as unknown as PrismaService, push as unknown as PushService);
   return { prisma, push, service };
 }

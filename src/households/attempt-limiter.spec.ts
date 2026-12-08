@@ -3,7 +3,7 @@ import { AttemptLimiter } from "./attempt-limiter";
 
 describe("AttemptLimiter", () => {
   it("allows the limit and blocks the next attempt with a German message", () => {
-    let now = 0;
+    const now = 0;
     const limiter = new AttemptLimiter(3, 1000, () => now);
 
     for (let index = 0; index < 3; index += 1) limiter.consume("u1");
