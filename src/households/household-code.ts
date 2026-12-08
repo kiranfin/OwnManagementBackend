@@ -30,6 +30,15 @@ export function hashInviteCode(normalized: string): string {
   return createHash("sha256").update(normalized).digest("hex");
 }
 
-export function buildInviteLink(code: string): string {
-  return `ownmanagement://haushalt/beitreten/${code}`;
+/** Path of the invite page, also the path of the app deep link, so the app reads both the same way. */
+export const INVITE_LINK_PATH = "join";
+
+export const APP_SCHEME = "ownmanagement";
+
+/**
+ * An https link when the public address is known (chat apps only make those clickable, the page behind it opens
+ * the app), the plain app link otherwise.
+ */
+export function buildInviteLink(code: string, publicBaseUrl?: string): string {
+  return publicBaseUrl ? `${publicBaseUrl}/${INVITE_LINK_PATH}/${code}` : `${APP_SCHEME}://${INVITE_LINK_PATH}/${code}`;
 }

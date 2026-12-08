@@ -16,6 +16,8 @@ export type AppEnv = {
   HETZNER_SERVER_ID?: number;
   /** Server module: Docker socket for discovery (unix socket path or http://host:port of a socket proxy). */
   DOCKER_HOST?: string;
+  /** Public https address of this backend without `/api`. Invite links point to it so chat apps make them clickable. */
+  PUBLIC_BASE_URL?: string;
 };
 
 export function validateEnv(config: EnvInput): AppEnv {
@@ -48,6 +50,12 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("HETZNER_SERVER_ID must be a positive integer");
   }
 
+  const publicBaseUrl = config.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || undefined;
+
+  if (publicBaseUrl !== undefined && !/^https?:\/\/[^\s/]+$/i.test(publicBaseUrl)) {
+    throw new Error("PUBLIC_BASE_URL must look like https://example.com, without a path");
+  }
+
   return {
     DOCKER_HOST: config.DOCKER_HOST || undefined,
     HETZNER_API_TOKEN: config.HETZNER_API_TOKEN || undefined,
@@ -62,6 +70,7 @@ export function validateEnv(config: EnvInput): AppEnv {
     JWT_REFRESH_EXPIRES_IN: config.JWT_REFRESH_EXPIRES_IN ?? "7d",
     JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET,
     NODE_ENV: nodeEnv as AppEnv["NODE_ENV"],
-    PORT: port
+    PORT: port,
+    PUBLIC_BASE_URL: publicBaseUrl
   };
 }
