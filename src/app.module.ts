@@ -10,6 +10,7 @@ import { HouseholdsModule } from "./households/households.module";
 import { HealthController } from "./health/health.controller";
 import { NewsModule } from "./news/news.module";
 import { NotesModule } from "./notes/notes.module";
+import { NutritionModule } from "./nutrition/nutrition.module";
 import { validateEnv } from "./config/env.validation";
 import { PushModule } from "./push/push.module";
 import { PrismaModule } from "./prisma/prisma.module";
@@ -36,6 +37,7 @@ import { WeatherModule } from "./weather/weather.module";
     HouseholdsModule,
     NewsModule,
     NotesModule,
+    NutritionModule,
     PrismaModule,
     PushModule,
     ServerModule,

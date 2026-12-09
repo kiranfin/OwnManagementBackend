@@ -221,6 +221,53 @@ DELETE /api/push/devices/:token
 
 Manual checks against a local backend with two accounts: create invite, preview, join; a third account gets 409; expired and used codes give 404; user B sees A's shared entries but never A's private ones, also not by direct id (404); switching to private as the non-creator gives 403; leave and rejoin; the last member leaving turns shared entries private for them.
 
+## Nutrition
+
+The Health module (calories, water, weight, goals). The folder and routes are called `nutrition` because `/api/health` is the health check. Health data is private and never shared with the household.
+
+```http
+GET    /api/nutrition/day/:day
+POST   /api/nutrition/entries
+PATCH  /api/nutrition/entries/:id
+DELETE /api/nutrition/entries/:id
+POST   /api/nutrition/entries/copy
+DELETE /api/nutrition/day/:day/meals/:meal
+POST   /api/nutrition/entries/canteen
+POST   /api/nutrition/water
+DELETE /api/nutrition/water/:id
+GET    /api/nutrition/foods/search?q=&page=
+GET    /api/nutrition/foods/barcode/:code
+GET    /api/nutrition/foods/recent?limit=20
+GET    /api/nutrition/foods/favorites
+PUT    /api/nutrition/foods/:id/favorite
+DELETE /api/nutrition/foods/:id/favorite
+GET    /api/nutrition/foods/custom
+POST   /api/nutrition/foods
+PATCH  /api/nutrition/foods/:id
+DELETE /api/nutrition/foods/:id
+GET    /api/nutrition/combos
+POST   /api/nutrition/combos
+PATCH  /api/nutrition/combos/:id
+DELETE /api/nutrition/combos/:id
+POST   /api/nutrition/combos/:id/log
+GET    /api/nutrition/profile
+PUT    /api/nutrition/profile
+GET    /api/nutrition/weight?from=&to=&limit=
+PUT    /api/nutrition/weight/:day
+DELETE /api/nutrition/weight/:day
+PUT    /api/nutrition/activity/:day
+GET    /api/nutrition/stats?from=&to=
+```
+
+- **Days** are `YYYY-MM-DD` strings in the phone's local time. The server never works out the day itself (it runs in UTC).
+- **Foods** live in one table: about 150 basic foods (`basic-foods.json`, USDA FoodData Central, upserted at startup), Open Food Facts products (stored when they are logged, favorited, used in a combo or looked up by barcode) and own foods. Diary entries store a snapshot of the values, so history never changes when a food does.
+- **Idempotency:** every create (entry, canteen entry, water, combo log) carries a `clientId` from the app. A replayed offline operation returns the stored entry instead of creating a second one.
+- `GET /day/:day` returns goal, activity, meals with entries, water and totals in one call (diary, Heute widget and homescreen widgets).
+- **Search** returns own and basic foods first, then Open Food Facts (`{ items, hasMore, offError }`). An Open Food Facts product that is not stored has `id: null` and an `offCode`; use `offCode` (or `off:<code>` for favorites) to log it.
+- **Goals** (`goals.ts`): Mifflin-St Jeor BMR times the activity factor (1.2, 1.5, 1.7, 1.9), minus or plus the weekly rate times 7700 / 7 for LOSE and GAIN, at least 1200 kcal, rounded to 10. `kcalOverride` wins. Without body data the goal is 2000 kcal and `computed.missing` lists what is missing. The day budget adds the active kcal when `addActivityKcal` is set. The hot day water bonus is added by the app (it owns the location).
+- **Stats** return per day `{ kcal, goal, waterMl, protein, carbs, fat, inGoal }`, averages and the streak counted back from `to`. A day is in goal between 90 % and 105 % of its budget.
+- **Open Food Facts:** search runs on `search.openfoodfacts.org` (the cgi search needs an account), products on `world.openfoodfacts.org`. Searches are cached for 24 hours, products for 7 days, at most 8 searches and 90 product reads per minute, 9 second timeout. Data is ODbL: the app shows "Daten von Open Food Facts".
+
 ## Transit
 
 ```http
