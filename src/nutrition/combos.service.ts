@@ -53,15 +53,14 @@ export class CombosService {
     return toComboDto(combo);
   }
 
-  /** Replaces name, servings and items. */
+  /** Replaces name, servings and items. The old items go first: Prisma runs `create` before `deleteMany` in one nested write and would delete the new items too. */
   async update(userId: string, id: string, dto: CreateComboDto) {
     await this.findOwn(userId, id);
     const items = await this.itemRows(userId, dto.items);
-    const combo = await this.prisma.combo.update({
-      data: { items: { create: items, deleteMany: {} }, name: dto.name, servings: dto.servings },
-      include: COMBO_INCLUDE,
-      where: { id }
-    });
+    const [, combo] = await this.prisma.$transaction([
+      this.prisma.comboItem.deleteMany({ where: { comboId: id } }),
+      this.prisma.combo.update({ data: { items: { create: items }, name: dto.name, servings: dto.servings }, include: COMBO_INCLUDE, where: { id } })
+    ]);
     return toComboDto(combo);
   }
 
