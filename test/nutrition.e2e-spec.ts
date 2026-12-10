@@ -1,0 +1,118 @@
+import { INestApplication } from "@nestjs/common";
+import request from "supertest";
+import { bearer, createTestApp, registerUser, TestUser } from "./test-app";
+
+const DAY = "2026-12-09";
+
+describe("Nutrition (e2e)", () => {
+  let app: INestApplication;
+  let owner: TestUser;
+  let stranger: TestUser;
+
+  beforeAll(async () => {
+    // Open Food Facts is never called for real in tests.
+    jest.spyOn(global, "fetch").mockResolvedValue({ json: () => Promise.resolve({ hits: [] }), ok: true, status: 200 } as Response);
+    app = await createTestApp();
+    owner = await registerUser(app, "Owner");
+    stranger = await registerUser(app, "Fremd");
+  });
+
+  afterAll(async () => {
+    await app.close();
+    jest.restoreAllMocks();
+  });
+
+  const api = () => request(app.getHttpServer());
+
+  it("creates a custom food, logs it, edits, copies and deletes the entry", async () => {
+    const food = await api()
+      .post("/api/nutrition/foods")
+      .set(bearer(owner))
+      .send({ carbs: 50, fat: 10, kcal: 400, name: "Eigener Riegel", portions: [{ amount: 40, label: "1 Riegel" }], protein: 8, unit: "G" })
+      .expect(201);
+
+    const entry = await api()
+      .post("/api/nutrition/entries")
+      .set(bearer(owner))
+      .send({ amount: 40, clientId: "e2e-1", day: DAY, foodId: food.body.id, meal: "SNACK", portionLabel: "1 Riegel" })
+      .expect(201);
+    expect(entry.body).toMatchObject({ kcal: 160, name: "Eigener Riegel" });
+
+    const replay = await api().post("/api/nutrition/entries").set(bearer(owner)).send({ amount: 40, clientId: "e2e-1", day: DAY, foodId: food.body.id, meal: "SNACK" }).expect(201);
+    expect(replay.body.id).toBe(entry.body.id);
+
+    const day = await api().get(`/api/nutrition/day/${DAY}`).set(bearer(owner)).expect(200);
+    expect(day.body.totals.kcal).toBe(160);
+    expect(day.body.meals.find((meal: { meal: string }) => meal.meal === "SNACK").entries).toHaveLength(1);
+    expect(day.body.goal.kcal).toBe(2000);
+
+    const patched = await api().patch(`/api/nutrition/entries/${entry.body.id}`).set(bearer(owner)).send({ amount: 80, meal: "DINNER" }).expect(200);
+    expect(patched.body).toMatchObject({ amount: 80, kcal: 320, meal: "DINNER" });
+
+    const copies = await api().post("/api/nutrition/entries/copy").set(bearer(owner)).send({ entryIds: [entry.body.id], toDay: "2026-12-10", toMeal: "LUNCH" }).expect(201);
+    expect(copies.body).toHaveLength(1);
+
+    await api().delete(`/api/nutrition/entries/${entry.body.id}`).set(bearer(owner)).expect(200);
+    const after = await api().get(`/api/nutrition/day/${DAY}`).set(bearer(owner)).expect(200);
+    expect(after.body.totals.kcal).toBe(0);
+  });
+
+  it("keeps entries and foods private", async () => {
+    const food = await api().post("/api/nutrition/foods").set(bearer(owner)).send({ carbs: 1, fat: 1, kcal: 20, name: "Privat", protein: 1, unit: "G" }).expect(201);
+    const entry = await api().post("/api/nutrition/entries").set(bearer(owner)).send({ amount: 10, clientId: "e2e-private", day: DAY, foodId: food.body.id, meal: "LUNCH" }).expect(201);
+
+    await api().patch(`/api/nutrition/entries/${entry.body.id}`).set(bearer(stranger)).send({ amount: 5 }).expect(404);
+    await api().delete(`/api/nutrition/entries/${entry.body.id}`).set(bearer(stranger)).expect(404);
+    await api().post("/api/nutrition/entries").set(bearer(stranger)).send({ amount: 10, clientId: "x", day: DAY, foodId: food.body.id, meal: "LUNCH" }).expect(404);
+    await api().delete(`/api/nutrition/foods/${food.body.id}`).set(bearer(stranger)).expect(404);
+    await api().delete(`/api/nutrition/water/${entry.body.id}`).set(bearer(stranger)).expect(404);
+    await api().get(`/api/nutrition/day/${DAY}`).expect(401);
+  });
+
+  it("creates a snack entry for juice and removes it with the drink", async () => {
+    const water = await api().post("/api/nutrition/water").set(bearer(owner)).send({ clientId: "w-juice", day: "2026-12-11", kind: "JUICE", ml: 200 }).expect(201);
+
+    const day = await api().get("/api/nutrition/day/2026-12-11").set(bearer(owner)).expect(200);
+    expect(day.body.water.totalMl).toBe(200);
+    expect(day.body.totals.kcal).toBe(90);
+
+    await api().delete(`/api/nutrition/water/${water.body.id}`).set(bearer(owner)).expect(200);
+    const after = await api().get("/api/nutrition/day/2026-12-11").set(bearer(owner)).expect(200);
+    expect(after.body.water.totalMl).toBe(0);
+    expect(after.body.totals.kcal).toBe(0);
+  });
+
+  it("replaces the weight of a day on a second PUT", async () => {
+    await api().put("/api/nutrition/weight/2026-12-09").set(bearer(owner)).send({ kg: 80 }).expect(200);
+    await api().put("/api/nutrition/weight/2026-12-09").set(bearer(owner)).send({ kg: 79.5 }).expect(200);
+
+    const list = await api().get("/api/nutrition/weight").set(bearer(owner)).expect(200);
+    expect(list.body).toEqual([{ day: "2026-12-09", kg: 79.5 }]);
+  });
+
+  it("rejects an invalid day and macros that do not add up", async () => {
+    await api().get("/api/nutrition/day/2026-02-31").set(bearer(owner)).expect(400);
+    await api().put("/api/nutrition/profile").set(bearer(owner)).send({ carbsPct: 50 }).expect(400);
+  });
+
+  it("computes the goal from the profile and the weight", async () => {
+    await api().put("/api/nutrition/profile").set(bearer(owner)).send({ birthYear: 1990, goal: "KEEP", heightCm: 180, sex: "MALE" }).expect(200);
+
+    const profile = await api().get("/api/nutrition/profile").set(bearer(owner)).expect(200);
+    expect(profile.body.computed.kcalGoal).toBeGreaterThan(2000);
+    expect(profile.body.computed.missing).toEqual([]);
+  });
+
+  it("finds basic foods first and merges Open Food Facts hits", async () => {
+    const result = await api().get("/api/nutrition/foods/search?q=apfel").set(bearer(owner)).expect(200);
+
+    expect(result.body.items[0]).toMatchObject({ name: "Apfel", source: "BASIC" });
+  });
+
+  it("returns stats for a range with the streak", async () => {
+    const stats = await api().get("/api/nutrition/stats?from=2026-12-09&to=2026-12-11").set(bearer(owner)).expect(200);
+
+    expect(stats.body.days).toHaveLength(3);
+    expect(stats.body).toHaveProperty("streak");
+  });
+});

@@ -1,0 +1,81 @@
+import { ActivityLevel, GoalType, NutritionSex } from "@prisma/client";
+import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, Max, Min } from "class-validator";
+
+const MAX_KCAL_OVERRIDE = 10000;
+
+/** Partial update. The three macro shares must add up to 100 together. */
+export class UpdateProfileDto {
+  @IsOptional()
+  @IsInt()
+  @Min(100)
+  @Max(250)
+  heightCm?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1900)
+  @Max(2100)
+  birthYear?: number | null;
+
+  @IsOptional()
+  @IsEnum(NutritionSex)
+  sex?: NutritionSex | null;
+
+  @IsOptional()
+  @IsEnum(ActivityLevel)
+  activity?: ActivityLevel;
+
+  @IsOptional()
+  @IsEnum(GoalType)
+  goal?: GoalType;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(1.5)
+  weeklyRateKg?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(20)
+  @Max(400)
+  targetWeightKg?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(800)
+  @Max(MAX_KCAL_OVERRIDE)
+  kcalOverride?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  proteinPct?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  carbsPct?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  fatPct?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(500)
+  @Max(8000)
+  waterGoalMl?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  hotDayBonus?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  addActivityKcal?: boolean;
+}

@@ -34,6 +34,14 @@ model User {
   watchItems               WatchItem[]
   watchGenres              WatchGenre[]
   birthdays                Birthday[]
+  nutritionProfile         NutritionProfile?
+  foods                    Food[]
+  foodFavorites            FoodFavorite[]
+  combos                   Combo[]
+  diaryEntries             DiaryEntry[]
+  waterEntries             WaterEntry[]
+  weightEntries            WeightEntry[]
+  activityDays             ActivityDay[]
 }
 
 model Category {
@@ -140,6 +148,201 @@ model HouseholdMember {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+}
+
+/// Health module: body data, goals and water goal of one user.
+model NutritionProfile {
+  id              String        @id @default(cuid())
+  userId          String        @unique
+  heightCm        Int?
+  birthYear       Int?
+  sex             NutritionSex?
+  activity        ActivityLevel @default(MODERATE)
+  goal            GoalType      @default(KEEP)
+  /// Kilograms per week for LOSE and GAIN.
+  weeklyRateKg    Float         @default(0.5)
+  targetWeightKg  Float?
+  /// Fixed daily kcal goal that wins over the computed one.
+  kcalOverride    Int?
+  proteinPct      Int           @default(25)
+  carbsPct        Int           @default(45)
+  fatPct          Int           @default(30)
+  waterGoalMl     Int           @default(2500)
+  /// The app adds 500 ml on hot days (it owns the weather).
+  hotDayBonus     Boolean       @default(true)
+  addActivityKcal Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A food: basic foods (seeded), Open Food Facts products (stored when used) and own foods.
+model Food {
+  id        String     @id @default(cuid())
+  /// Null for BASIC and OFF foods.
+  userId    String?
+  source    FoodSource
+  basicKey  String?    @unique
+  offCode   String?    @unique
+  barcode   String?
+  name      String
+  brand     String?
+  unit      FoodUnit   @default(G)
+  /// Values per 100 g or ml.
+  kcal      Float
+  protein   Float
+  carbs     Float
+  fat       Float
+  sugar     Float?
+  fiber     Float?
+  salt      Float?
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  user       User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  portions   FoodPortion[]
+  favorites  FoodFavorite[]
+  entries    DiaryEntry[]
+  comboItems ComboItem[]
+
+  @@index([userId])
+  @@index([barcode])
+  @@index([name])
+}
+
+model FoodPortion {
+  id       String @id @default(cuid())
+  foodId   String
+  /// For example "1 Stück" or "1 EL".
+  label    String
+  /// Grams or millilitres.
+  amount   Float
+  position Int    @default(0)
+
+  food Food @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@index([foodId])
+}
+
+model FoodFavorite {
+  id        String   @id @default(cuid())
+  userId    String
+  foodId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  food Food @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, foodId])
+}
+
+/// A saved meal (several foods) that is logged as one entry per item.
+model Combo {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  servings  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items   ComboItem[]
+  entries DiaryEntry[]
+
+  @@index([userId])
+}
+
+model ComboItem {
+  id           String  @id @default(cuid())
+  comboId      String
+  foodId       String
+  amount       Float
+  portionLabel String?
+  position     Int     @default(0)
+
+  combo Combo @relation(fields: [comboId], references: [id], onDelete: Cascade)
+  food  Food  @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@index([comboId])
+}
+
+/// One logged food. The values are a snapshot, so history never changes when a product does.
+model DiaryEntry {
+  id           String      @id @default(cuid())
+  userId       String
+  /// Calendar day "YYYY-MM-DD" in the phone's local time, never worked out by the server.
+  day          String
+  meal         Meal
+  /// Set by the app so a replayed outbox operation never duplicates.
+  clientId     String
+  foodId       String?
+  amount       Float
+  unit         FoodUnit    @default(G)
+  portionLabel String?
+  name         String
+  brand        String?
+  kcal         Float
+  protein      Float
+  carbs        Float
+  fat          Float
+  source       EntrySource @default(FOOD)
+  comboId      String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  food  Food?       @relation(fields: [foodId], references: [id], onDelete: SetNull)
+  combo Combo?      @relation(fields: [comboId], references: [id], onDelete: SetNull)
+  water WaterEntry?
+
+  @@unique([userId, clientId])
+  @@index([userId, day])
+}
+
+model WaterEntry {
+  id           String    @id @default(cuid())
+  userId       String
+  day          String
+  ml           Int
+  kind         DrinkKind @default(WATER)
+  clientId     String
+  /// Juice, soda and milk also create a snack entry.
+  diaryEntryId String?   @unique
+  createdAt    DateTime  @default(now())
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  diaryEntry DiaryEntry? @relation(fields: [diaryEntryId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, clientId])
+  @@index([userId, day])
+}
+
+model WeightEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  day       String
+  kg        Float
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+}
+
+/// Steps and active kcal of one day, synced from Health Connect.
+model ActivityDay {
+  id         String   @id @default(cuid())
+  userId     String
+  day        String
+  steps      Int
+  activeKcal Int
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
 }
 
 enum HouseholdRole {
@@ -466,4 +669,56 @@ model ServiceCheck {
 model DismissedDiscovery {
   key       String   @id
   createdAt DateTime @default(now())
+}
+
+enum NutritionSex {
+  MALE
+  FEMALE
+}
+
+enum ActivityLevel {
+  LOW
+  MODERATE
+  HIGH
+  VERY_HIGH
+}
+
+enum GoalType {
+  LOSE
+  KEEP
+  GAIN
+}
+
+enum FoodSource {
+  BASIC
+  OFF
+  CUSTOM
+}
+
+enum FoodUnit {
+  G
+  ML
+}
+
+enum Meal {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+enum EntrySource {
+  FOOD
+  COMBO
+  CANTEEN
+  DRINK
+}
+
+enum DrinkKind {
+  WATER
+  TEA
+  COFFEE
+  JUICE
+  SODA
+  MILK
 }
