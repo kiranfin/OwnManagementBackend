@@ -4,6 +4,8 @@ NestJS API for the OwnManagement MVP.
 
 This app is intentionally isolated in its own folder `OwnManagementBackend` so it can later become its own `OwnManagementBackend` repository.
 
+Answers above 1 KB are sent gzipped to clients that send `Accept-Encoding: gzip` (`src/app.setup.ts`). A reverse proxy in front does not need to compress `/api/` again.
+
 ## Local Development
 
 ```bash
