@@ -57,6 +57,30 @@ describe("Nutrition (e2e)", () => {
     expect(after.body.totals.kcal).toBe(0);
   });
 
+  it("keeps the items of a combo, replaces them on update and logs one serving", async () => {
+    const food = (name: string, kcal: number) =>
+      api().post("/api/nutrition/foods").set(bearer(owner)).send({ carbs: 10, fat: 1, kcal, name, protein: 5, unit: "G" }).expect(201);
+    const [oats, milk] = [await food("Haferflocken", 400), await food("Milch", 50)];
+
+    const created = await api()
+      .post("/api/nutrition/combos")
+      .set(bearer(owner))
+      .send({ items: [{ amount: 100, foodId: oats.body.id }, { amount: 200, foodId: milk.body.id }], name: "Frühstück", servings: 2 })
+      .expect(201);
+    expect(created.body.items).toHaveLength(2);
+    expect(created.body.totals.kcal).toBe(500);
+    expect(created.body.perServing.kcal).toBe(250);
+
+    const list = await api().get("/api/nutrition/combos").set(bearer(owner)).expect(200);
+    expect(list.body.find((combo: { id: string }) => combo.id === created.body.id).items).toHaveLength(2);
+
+    const updated = await api().patch(`/api/nutrition/combos/${created.body.id}`).set(bearer(owner)).send({ items: [{ amount: 50, foodId: oats.body.id }], name: "Frühstück", servings: 1 }).expect(200);
+    expect(updated.body.items).toHaveLength(1);
+
+    const logged = await api().post(`/api/nutrition/combos/${created.body.id}/log`).set(bearer(owner)).send({ clientId: "combo-1", day: DAY, meal: "BREAKFAST" }).expect(201);
+    expect(logged.body).toHaveLength(1);
+  });
+
   it("keeps entries and foods private", async () => {
     const food = await api().post("/api/nutrition/foods").set(bearer(owner)).send({ carbs: 1, fat: 1, kcal: 20, name: "Privat", protein: 1, unit: "G" }).expect(201);
     const entry = await api().post("/api/nutrition/entries").set(bearer(owner)).send({ amount: 10, clientId: "e2e-private", day: DAY, foodId: food.body.id, meal: "LUNCH" }).expect(201);
