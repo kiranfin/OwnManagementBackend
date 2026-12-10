@@ -48,7 +48,16 @@ export class DiaryService {
       activity,
       budget: dayBudget(goals.kcalGoal, activity?.activeKcal ?? 0, profile.addActivityKcal),
       day,
-      goal: { ...goals.macroGrams, addActivityKcal: profile.addActivityKcal, hotDayBonus: profile.hotDayBonus, kcal: goals.kcalGoal, waterMl: goals.waterGoalMl },
+      goal: {
+        ...goals.macroGrams,
+        addActivityKcal: profile.addActivityKcal,
+        hotDayBonus: profile.hotDayBonus,
+        kcal: goals.kcalGoal,
+        stepGoalNotify: profile.stepGoalNotify,
+        stepLengthCm: goals.stepLengthCm,
+        steps: goals.stepGoal,
+        waterMl: goals.waterGoalMl
+      },
       meals: MEALS.map((meal) => {
         const mealEntries = entries.filter((entry) => entry.meal === meal);
         return { entries: mealEntries.map(toEntryDto), kcal: round(mealEntries.reduce((sum, entry) => sum + entry.kcal, 0)), meal };

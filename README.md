@@ -257,6 +257,7 @@ PUT    /api/nutrition/profile
 GET    /api/nutrition/weight?from=&to=&limit=
 PUT    /api/nutrition/weight/:day
 DELETE /api/nutrition/weight/:day
+GET    /api/nutrition/activity?from=&to=
 PUT    /api/nutrition/activity/:day
 GET    /api/nutrition/stats?from=&to=
 ```
@@ -267,6 +268,7 @@ GET    /api/nutrition/stats?from=&to=
 - `GET /day/:day` returns goal, activity, meals with entries, water and totals in one call (diary, Heute widget and homescreen widgets).
 - **Search** returns own and basic foods first, then Open Food Facts (`{ items, hasMore, offError }`). An Open Food Facts product that is not stored has `id: null` and an `offCode`; use `offCode` (or `off:<code>` for favorites) to log it.
 - **Goals** (`goals.ts`): Mifflin-St Jeor BMR times the activity factor (1.2, 1.5, 1.7, 1.9), minus or plus the weekly rate times 7700 / 7 for LOSE and GAIN, at least 1200 kcal, rounded to 10. `kcalOverride` wins. Without body data the goal is 2000 kcal and `computed.missing` lists what is missing. The day budget adds the active kcal when `addActivityKcal` is set. The hot day water bonus is added by the app (it owns the location).
+- **Steps**: the profile keeps `stepGoal` (default 10000), `stepLengthCm` (null: 41.5 % of the height, else 72 cm) and `stepGoalNotify`. The day sends `goal.steps`, `goal.stepLengthCm` and `goal.stepGoalNotify`. `GET /activity` lists `{ day, steps, activeKcal }` of a range (both bounds required, at most 400 days), oldest first; days without data are left out.
 - **Stats** return per day `{ kcal, goal, waterMl, protein, carbs, fat, inGoal }`, averages and the streak counted back from `to`. A day is in goal between 90 % and 105 % of its budget.
 - **Open Food Facts:** search runs on `search.openfoodfacts.org` (the cgi search needs an account), products on `world.openfoodfacts.org`. Searches are cached for 24 hours, products for 7 days, at most 8 searches and 90 product reads per minute, 9 second timeout. Data is ODbL: the app shows "Daten von Open Food Facts".
 

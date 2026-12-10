@@ -1,18 +1,26 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { ActivityLevel, GoalType, NutritionSex, Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { ActivityDto, RangeQueryDto } from "./dto/body.dto";
+import { ActivityDto, ActivityRangeQueryDto, RangeQueryDto } from "./dto/body.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { computeGoals, GoalInput } from "./goals";
 import { GoalView } from "./nutrition.types";
 
 const DEFAULT_WEIGHT_LIMIT = 400;
+const MAX_ACTIVITY_DAYS = 400;
+const DAY_MS = 86_400_000;
+
+/** Calendar days from `from` to `to`, both counted. Days are plain YYYY-MM-DD strings, so UTC math is exact. */
+function daysBetween(from: string, to: string) {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS) + 1;
+}
 /** Profile fields that may be cleared with null. */
-const NULLABLE_FIELDS = new Set(["heightCm", "birthYear", "sex", "targetWeightKg", "kcalOverride"]);
+const NULLABLE_FIELDS = new Set(["heightCm", "birthYear", "sex", "targetWeightKg", "kcalOverride", "stepLengthCm"]);
 
 export type ProfileValues = GoalInput & {
   addActivityKcal: boolean;
   hotDayBonus: boolean;
+  stepGoalNotify: boolean;
   targetWeightKg: number | null;
 };
 
@@ -28,6 +36,9 @@ const DEFAULT_PROFILE: ProfileValues = {
   kcalOverride: null,
   proteinPct: 25,
   sex: null as NutritionSex | null,
+  stepGoal: 10000,
+  stepGoalNotify: true,
+  stepLengthCm: null,
   targetWeightKg: null,
   waterGoalMl: 2500,
   weeklyRateKg: 0.5
@@ -98,6 +109,18 @@ export class BodyService {
 
   async removeWeight(userId: string, day: string) {
     await this.prisma.weightEntry.deleteMany({ where: { day, userId } });
+  }
+
+  /** Steps and active kcal of the days in the range that have any, oldest first. */
+  listActivity(userId: string, range: ActivityRangeQueryDto) {
+    if (daysBetween(range.from, range.to) > MAX_ACTIVITY_DAYS) {
+      throw new BadRequestException(`Höchstens ${MAX_ACTIVITY_DAYS} Tage auf einmal`);
+    }
+    return this.prisma.activityDay.findMany({
+      orderBy: { day: "asc" },
+      select: { activeKcal: true, day: true, steps: true },
+      where: { day: { gte: range.from, lte: range.to }, userId }
+    });
   }
 
   putActivity(userId: string, day: string, dto: ActivityDto) {

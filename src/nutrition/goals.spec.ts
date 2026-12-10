@@ -1,4 +1,4 @@
-import { computeBmr, computeGoals, dayBudget, GoalInput, isInGoal } from "./goals";
+import { computeBmr, computeGoals, dayBudget, DEFAULT_STEP_LENGTH_CM, GoalInput, isInGoal, stepLength } from "./goals";
 
 const base: GoalInput = {
   activity: "MODERATE",
@@ -10,9 +10,25 @@ const base: GoalInput = {
   kcalOverride: null,
   proteinPct: 25,
   sex: "MALE",
+  stepGoal: 10000,
+  stepLengthCm: null,
   waterGoalMl: 2500,
   weeklyRateKg: 0.5
 };
+
+describe("stepLength", () => {
+  it("prefers the own step length", () => {
+    expect(stepLength({ heightCm: 180, stepLengthCm: 80 })).toBe(80);
+  });
+
+  it("estimates it from the height", () => {
+    expect(stepLength({ heightCm: 180, stepLengthCm: null })).toBe(75);
+  });
+
+  it("falls back to a default without the height", () => {
+    expect(stepLength({ heightCm: null, stepLengthCm: null })).toBe(DEFAULT_STEP_LENGTH_CM);
+  });
+});
 
 describe("goals", () => {
   it("computes the BMR with Mifflin-St Jeor", () => {

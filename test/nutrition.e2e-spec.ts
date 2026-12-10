@@ -127,6 +127,38 @@ describe("Nutrition (e2e)", () => {
     expect(profile.body.computed.missing).toEqual([]);
   });
 
+  it("keeps the step goal in the profile and sends it with the day", async () => {
+    const walker = await registerUser(app, "Schritte");
+    const fresh = await api().get(`/api/nutrition/day/${DAY}`).set(bearer(walker)).expect(200);
+    expect(fresh.body.goal).toMatchObject({ stepLengthCm: 72, steps: 10000 });
+
+    await api().put("/api/nutrition/profile").set(bearer(walker)).send({ heightCm: 180, stepGoal: 8000, stepGoalNotify: false }).expect(200);
+    const day = await api().get(`/api/nutrition/day/${DAY}`).set(bearer(walker)).expect(200);
+    expect(day.body.goal).toMatchObject({ stepGoalNotify: false, stepLengthCm: 75, steps: 8000 });
+
+    const own = await api().put("/api/nutrition/profile").set(bearer(walker)).send({ stepLengthCm: 80 }).expect(200);
+    expect(own.body.profile).toMatchObject({ stepGoalNotify: false, stepLengthCm: 80 });
+    await api().put("/api/nutrition/profile").set(bearer(walker)).send({ stepGoal: 500 }).expect(400);
+  });
+
+  it("lists the activity of a range of days", async () => {
+    const walker = await registerUser(app, "Aktiv");
+    await api().put("/api/nutrition/activity/2026-12-10").set(bearer(walker)).send({ activeKcal: 300, steps: 11020 }).expect(200);
+    await api().put("/api/nutrition/activity/2026-12-08").set(bearer(walker)).send({ activeKcal: 120, steps: 4210 }).expect(200);
+    await api().put("/api/nutrition/activity/2026-11-30").set(bearer(walker)).send({ activeKcal: 90, steps: 3000 }).expect(200);
+
+    const range = await api().get("/api/nutrition/activity?from=2026-12-01&to=2026-12-11").set(bearer(walker)).expect(200);
+    expect(range.body).toEqual([
+      { activeKcal: 120, day: "2026-12-08", steps: 4210 },
+      { activeKcal: 300, day: "2026-12-10", steps: 11020 }
+    ]);
+
+    const others = await api().get("/api/nutrition/activity?from=2026-12-01&to=2026-12-11").set(bearer(stranger)).expect(200);
+    expect(others.body).toEqual([]);
+    await api().get("/api/nutrition/activity?from=2025-01-01&to=2026-12-11").set(bearer(walker)).expect(400);
+    await api().get("/api/nutrition/activity?from=2026-12-01").set(bearer(walker)).expect(400);
+  });
+
   it("finds basic foods first and merges Open Food Facts hits", async () => {
     const result = await api().get("/api/nutrition/foods/search?q=apfel").set(bearer(owner)).expect(200);
 

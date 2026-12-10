@@ -52,6 +52,9 @@ export type GoalView = {
   macroGrams: { carbs: number; fat: number; protein: number };
   /** Body data that is still missing for a computed goal. */
   missing: string[];
+  stepGoal: number;
+  /** Centimeters per step, own value or estimated from the height. */
+  stepLengthCm: number;
   tdee: number | null;
   waterGoalMl: number;
   weightKg: number | null;
