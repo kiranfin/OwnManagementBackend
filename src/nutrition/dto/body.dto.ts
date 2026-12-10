@@ -32,6 +32,15 @@ export class RangeQueryDto {
   to?: string;
 }
 
+/** A required inclusive range of calendar days. */
+export class ActivityRangeQueryDto {
+  @IsDay()
+  from!: string;
+
+  @IsDay()
+  to!: string;
+}
+
 export class WeightListQueryDto extends RangeQueryDto {
   @IsOptional()
   @Type(() => Number)

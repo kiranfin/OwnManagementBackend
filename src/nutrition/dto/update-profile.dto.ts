@@ -78,4 +78,20 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsBoolean()
   addActivityKcal?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1000)
+  @Max(50000)
+  stepGoal?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(40)
+  @Max(120)
+  stepLengthCm?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  stepGoalNotify?: boolean;
 }

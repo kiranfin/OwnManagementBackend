@@ -171,6 +171,11 @@ model NutritionProfile {
   /// The app adds 500 ml on hot days (it owns the weather).
   hotDayBonus     Boolean       @default(true)
   addActivityKcal Boolean       @default(true)
+  stepGoal        Int           @default(10000)
+  /// Null: derived from the height.
+  stepLengthCm    Int?
+  /// One notification a day when the steps reach the goal.
+  stepGoalNotify  Boolean       @default(true)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 

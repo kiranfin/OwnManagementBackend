@@ -4,7 +4,7 @@ import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { BodyService } from "./body.service";
 import { DayPipe } from "./day";
-import { ActivityDto, RangeQueryDto, WeightDto, WeightListQueryDto } from "./dto/body.dto";
+import { ActivityDto, ActivityRangeQueryDto, RangeQueryDto, WeightDto, WeightListQueryDto } from "./dto/body.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { StatsService } from "./stats.service";
 
@@ -39,6 +39,11 @@ export class BodyController {
   @Delete("weight/:day")
   removeWeight(@CurrentUser() user: AuthenticatedUser, @Param("day", DayPipe) day: string) {
     return this.body.removeWeight(user.id, day);
+  }
+
+  @Get("activity")
+  listActivity(@CurrentUser() user: AuthenticatedUser, @Query() query: ActivityRangeQueryDto) {
+    return this.body.listActivity(user.id, query);
   }
 
   @Put("activity/:day")

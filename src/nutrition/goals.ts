@@ -13,6 +13,10 @@ const KCAL_PER_GRAM = { carbs: 4, fat: 9, protein: 4 };
 /** A day counts as in goal between these shares of its budget. */
 const IN_GOAL_MIN = 0.9;
 const IN_GOAL_MAX = 1.05;
+/** A common estimate: one step is about 41.5 % of the body height. */
+const STEP_LENGTH_SHARE = 0.415;
+/** Used while neither an own step length nor the height is known. */
+export const DEFAULT_STEP_LENGTH_CM = 72;
 
 /** The profile fields the goal math reads. */
 export type GoalInput = {
@@ -25,6 +29,8 @@ export type GoalInput = {
   kcalOverride: number | null;
   proteinPct: number;
   sex: NutritionSex | null;
+  stepGoal: number;
+  stepLengthCm: number | null;
   waterGoalMl: number;
   weeklyRateKg: number;
 };
@@ -55,10 +61,18 @@ export function computeGoals(input: GoalInput, weightKg: number | null, year: nu
     kcalGoal,
     macroGrams: macroGrams(kcalGoal, input),
     missing,
+    stepGoal: input.stepGoal,
+    stepLengthCm: stepLength(input),
     tdee: tdee === null ? null : Math.round(tdee),
     waterGoalMl: input.waterGoalMl,
     weightKg
   };
+}
+
+/** The own step length, else one estimated from the height, else a default. Turns steps into km. */
+export function stepLength(input: Pick<GoalInput, "heightCm" | "stepLengthCm">) {
+  if (input.stepLengthCm !== null) return input.stepLengthCm;
+  return input.heightCm === null ? DEFAULT_STEP_LENGTH_CM : Math.round(input.heightCm * STEP_LENGTH_SHARE);
 }
 
 function goalFromTdee(tdee: number | null, input: GoalInput) {
