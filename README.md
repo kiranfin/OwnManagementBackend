@@ -148,7 +148,7 @@ Every task response has `householdId`, `shared`, `assignee` (`{ id, displayName 
 
 Movies, series and anime with seasons and episodes (`/api/watchlist`, entries, `seasons/:id`, `episodes/:id`, `genres`, `import`, `:id/cover`). `GET /api/watchlist/lookup?q=` searches IMDb (movies), TVMaze (series) and AniList (anime) without a key, `lookup/details` adds genres and the release date of a picked movie.
 
-**Sync.** An entry keeps the id of the picked result in `externalId` (`TVMAZE:44933`, `ANILIST:21`, `IMDB:tt0111161`, accepted by `POST /api/watchlist`). The id must fit the media type (series TVMaze, anime AniList, movie IMDb), 400 otherwise.
+**Sync.** An entry keeps the id of the picked result in `externalId` (`TVMAZE:44933`, `ANILIST:21`, `IMDB:tt0111161`, accepted by `POST /api/watchlist`, which syncs the new entry before it answers; if the source is down the entry is still created and the timer retries). The id must fit the media type (series TVMaze, anime AniList, movie IMDb), 400 otherwise.
 - `POST /api/watchlist/:id/link` `{ externalId }` sets or changes the id of an older entry and syncs at once.
 - `POST /api/watchlist/:id/sync` syncs now (a second call within a minute answers the entry without asking the source). 400 without a link, 502 when the source is down. Both answer the entry with seasons and episodes.
 - Series: TVMaze `/shows/:id/episodes` (season, number, title, air time). Anime: AniList upcoming episodes with air time plus the aired ones without a date (none for long runners above 200 episodes), always season 1. Movies: the release date while it is unknown or still ahead.

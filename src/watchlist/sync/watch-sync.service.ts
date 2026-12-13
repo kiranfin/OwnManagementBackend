@@ -33,6 +33,19 @@ export class WatchSyncService {
     return this.sync(userId, id, true);
   }
 
+  /**
+   * Fills in the episodes of an entry that was just created with a link, so they show up without a manual refresh.
+   * If the source is down the entry is returned as it is, the timer picks it up because `syncedAt` is still empty.
+   */
+  async syncCreated(userId: string, id: string) {
+    try {
+      return await this.sync(userId, id, true);
+    } catch (error) {
+      this.logger.warn(`First sync of new watch item ${id} failed, the timer will retry: ${error instanceof Error ? error.message : String(error)}`);
+      return this.prisma.watchItem.findUniqueOrThrow({ include: watchItemInclude, where: { id } });
+    }
+  }
+
   /** Syncs one entry on request. Without `force` a sync that ran in the last minute is not repeated. */
   async sync(userId: string, id: string, force = false) {
     const item = await this.findItem(userId, id);
