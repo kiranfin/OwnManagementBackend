@@ -42,6 +42,11 @@ model User {
   waterEntries             WaterEntry[]
   weightEntries            WeightEntry[]
   activityDays             ActivityDay[]
+  uniFeeds                 UniFeed[]
+  uniSettings              UniSettings?
+  uniCourses               UniCourse[]
+  uniEvents                UniEvent[]
+  iliasLinks               IliasLink[]
 }
 
 model Category {
@@ -95,11 +100,18 @@ model Todo {
   seriesId            String?
   /// The occurrence this one was created from, so reopening it can take the follow-up away again.
   previousTodoId      String?         @unique
+  /// Uni course of an imported or created submission deadline.
+  uniCourseId         String?
+  /// ILIAS object the deadline came from ("exc:4663205"), so assigning the object moves its todos.
+  uniObjectKey        String?
+  /// Set while the ILIAS feed no longer lists this open deadline, cleared when it returns.
+  sourceMissingAt     DateTime?
 
   category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   previousTodo Todo?         @relation("TodoFollowUp", fields: [previousTodoId], references: [id], onDelete: SetNull)
   nextTodo     Todo?         @relation("TodoFollowUp")
+  uniCourse    UniCourse?    @relation(fields: [uniCourseId], references: [id], onDelete: SetNull)
   subtasks     TodoSubtask[]
 
   @@unique([userId, externalKey])
@@ -107,6 +119,8 @@ model Todo {
   @@index([userId, status])
   @@index([userId, startAt])
   @@index([categoryId])
+  @@index([userId, uniObjectKey])
+  @@index([uniCourseId])
 }
 
 model TodoSubtask {
@@ -792,4 +806,146 @@ enum DrinkKind {
   JUICE
   SODA
   MILK
+}
+
+enum UniFeedSource {
+  CAMPUS
+  ILIAS
+}
+
+enum UniEventKind {
+  LECTURE
+  EXERCISE
+  SEMINAR
+  EXAM
+  OTHER
+}
+
+enum UniColor {
+  BLUE
+  PLUM
+  AMBER
+  TEAL
+  RED
+  STONE
+  GREEN
+}
+
+enum UniReminder {
+  EVENING_BEFORE
+  DAY_BEFORE
+  THREE_HOURS
+  OFF
+}
+
+enum UniSuggestion {
+  SURE
+  GUESS
+}
+
+enum UniAssignedBy {
+  USER
+  AUTO
+}
+
+/// Personal iCal subscription URL of C@MPUS or ILIAS. The token inside is the only credential, so the URL never leaves the server.
+model UniFeed {
+  id              String        @id @default(cuid())
+  userId          String
+  source          UniFeedSource
+  url             String
+  lastAttemptAt   DateTime?
+  lastSuccessAt   DateTime?
+  lastError       String?
+  lastEventCount  Int?
+  /// Start of the current run of failed syncs, cleared by the next success.
+  failingSince    DateTime?
+  /// Set once the "sync does not work" push went out for the current run.
+  failurePushedAt DateTime?
+  /// Set by the first successful sync. Deadlines found before that do not trigger a push.
+  firstSyncedAt   DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source])
+}
+
+model UniSettings {
+  userId          String      @id
+  autoAssign      Boolean     @default(true)
+  reminder        UniReminder @default(EVENING_BEFORE)
+  pushNewDeadline Boolean     @default(true)
+  pushSyncProblem Boolean     @default(true)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UniCourse {
+  id           String    @id @default(cuid())
+  userId       String
+  /// Course id of C@MPUS (`pStpSpNr`). null for a course created by hand.
+  campusId     String?
+  title        String
+  /// Title in the comparable form of `normalizeTitle`, used to match feeds against each other.
+  normTitle    String
+  abbreviation String
+  color        UniColor
+  /// The user said this course has no submissions, so the app stops warning about missing deadlines.
+  noDeadlines  Boolean   @default(false)
+  archivedAt   DateTime?
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events     UniEvent[]
+  iliasLinks IliasLink[]
+  todos      Todo[]
+
+  @@unique([userId, campusId])
+  @@index([userId])
+}
+
+model UniEvent {
+  id          String        @id @default(cuid())
+  userId      String
+  courseId    String?
+  source      UniFeedSource
+  uid         String
+  kind        UniEventKind
+  title       String
+  startAt     DateTime
+  endAt       DateTime
+  location    String?
+  groupName   String?
+  /// ILIAS object of a session ("sess:4649672"), used for topics and exam candidates.
+  iliasObject String?
+  dismissed   Boolean       @default(false)
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course UniCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, uid])
+  @@index([userId, startAt])
+  @@index([courseId])
+}
+
+/// An ILIAS object (exercise, course, group or session) and the Uni course it belongs to.
+model IliasLink {
+  id                String         @id @default(cuid())
+  userId            String
+  /// Type and id of the object in the ILIAS link, for example "exc:4663205".
+  objectKey         String
+  label             String
+  courseId          String?
+  ignored           Boolean        @default(false)
+  assignedBy        UniAssignedBy?
+  suggestedCourseId String?
+  suggestion        UniSuggestion?
+  lastSeenAt        DateTime
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course UniCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, objectKey])
+  @@index([courseId])
 }

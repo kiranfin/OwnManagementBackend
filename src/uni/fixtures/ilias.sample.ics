@@ -1,0 +1,241 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+METHOD:PUBLISH
+PRODID:-//ilias.de/NONSGML ILIAS Calendar V4.4//EN
+X-WR-TIMEZONE:Europe/Berlin
+BEGIN:VTIMEZONE
+TZID:Europe/Berlin
+X-LIC-LOCATION:Europe/Berlin
+BEGIN:STANDARD
+TZOFFSETFROM:+0200
+TZOFFSETTO:+0100
+TZNAME:CET
+DTSTART:19961027T030000
+RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU;UNTIL=20371026T235959Z
+END:STANDARD
+BEGIN:DAYLIGHT
+TZOFFSETFROM:+0100
+TZOFFSETTO:+0200
+TZNAME:CEST
+DTSTART:19810329T010000
+RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU;UNTIL=20370330T235959Z
+END:DAYLIGHT
+END:VTIMEZONE
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:307105859_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20261012
+DTEND;VALUE=DATE:20261013
+SUMMARY:Advanced Software Engineering (Vorlesung und Übung) (Kurs startet)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554866
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:2907288_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20190117T154500
+DTEND;TZID=Europe/Berlin:20190117T164500
+SUMMARY:ZSS-Kolloquium
+LOCATION:V38\, Raum 0.363
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/1035045
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:292811571_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261016T113000
+DTEND;TZID=Europe/Berlin:20261016T130000
+SUMMARY:Einführungsveranstaltung
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554745
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:309317039_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261019T140000
+DTEND;TZID=Europe/Berlin:20261019T140000
+SUMMARY:Gruppe 10 (Beginn der Anmeldung)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/grp/4636911
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:309622200_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261025T235900
+DTEND;TZID=Europe/Berlin:20261025T235900
+SUMMARY:Blatt 0 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:311838293_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261101T235900
+DTEND;TZID=Europe/Berlin:20261101T235900
+SUMMARY:Übungsblatt 1 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4673045
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201028Z
+UID:309317040_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261101T235900
+DTEND;TZID=Europe/Berlin:20261101T235900
+SUMMARY:Gruppe 10 (Ende der Anmeldung)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/grp/4636911
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:292811574_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20270110
+DTEND;VALUE=DATE:20270111
+SUMMARY:[optional] Entwurf der Seminararbeit (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554745
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:292811575_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20270203
+DTEND;VALUE=DATE:20270204
+SUMMARY:Präsentationen
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554745
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:292811572_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20261018
+DTEND;VALUE=DATE:20261019
+SUMMARY:Themenpräferenzen (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554745
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:292811573_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20261019
+DTEND;VALUE=DATE:20261020
+SUMMARY:Themenzuteilung
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554745
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:313338852_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261108T235900
+DTEND;TZID=Europe/Berlin:20261108T235900
+SUMMARY:Blatt 1 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309293845_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20261012
+DTEND;VALUE=DATE:20261013
+SUMMARY:Komplexitätstheorie und Algorithmik [Vorlesung] (Kurs startet)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4553345
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:307105860_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20270205
+DTEND;VALUE=DATE:20270206
+SUMMARY:Advanced Software Engineering (Vorlesung und Übung) (Kurs endet)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4554866
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:313342417_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261115T235900
+DTEND;TZID=Europe/Berlin:20261115T235900
+SUMMARY:Übungsblatt 2 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4673045
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309622202_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261122T235900
+DTEND;TZID=Europe/Berlin:20261122T235900
+SUMMARY:Blatt 2 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:315729149_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261129T235900
+DTEND;TZID=Europe/Berlin:20261129T235900
+SUMMARY:Übungsblatt 3 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4673045
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309622203_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261206T235900
+DTEND;TZID=Europe/Berlin:20261206T235900
+SUMMARY:Blatt 3 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:307957640_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261207T173000
+DTEND;TZID=Europe/Berlin:20261207T190000
+SUMMARY:Sicherheitsgrundlagen\, Benutzer und Gruppen\, Bash-Skripte
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/sess/4649675
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:307957641_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261214T173000
+DTEND;TZID=Europe/Berlin:20261214T190000
+SUMMARY:Übung 02
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/sess/4649676
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:328616851_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261220T235900
+DTEND;TZID=Europe/Berlin:20261220T235900
+SUMMARY:Übungsblatt 4 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4673045
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309622204_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261220T235900
+DTEND;TZID=Europe/Berlin:20261220T235900
+SUMMARY:Blatt 4 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:307957642_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20261221T173000
+DTEND;TZID=Europe/Berlin:20261221T190000
+SUMMARY:Themen aus LPIC-1
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/sess/4649677
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:292811568_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20270124T235500
+DTEND;TZID=Europe/Berlin:20270124T235500
+SUMMARY:Seminararbeit (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4611311
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309622205_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20270124T235900
+DTEND;TZID=Europe/Berlin:20270124T235900
+SUMMARY:Blatt 5 (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4663205
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:309293846_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;VALUE=DATE:20270930
+DTEND;VALUE=DATE:20271001
+SUMMARY:Komplexitätstheorie und Algorithmik [Vorlesung] (Kurs endet)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/crs/4553345
+END:VEVENT
+BEGIN:VEVENT
+DTSTAMP:20261213T201029Z
+UID:307771708_Uni_Stuttgart@https://ilias3.uni-stuttgart.de
+DTSTART;TZID=Europe/Berlin:20270202T235500
+DTEND;TZID=Europe/Berlin:20270202T235500
+SUMMARY:Vortragsfolien (Abgabetermin)
+URL;VALUE=URI:https://ilias3.uni-stuttgart.de/go/exc/4611317
+END:VEVENT
+END:VCALENDAR
