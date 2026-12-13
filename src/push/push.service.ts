@@ -1,11 +1,14 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { EXPO_PUSH_URL, PUSH_BATCH_SIZE, SHARED_PUSH_CHANNEL_ID } from "./push.constants";
+import { EXPO_PUSH_URL, PUSH_BATCH_SIZE, SHARED_PUSH_CHANNEL_ID, UNI_PUSH_CHANNEL_ID } from "./push.constants";
 
 /** What the app needs to open the right screen when the message is tapped. */
-export type PushData = { id?: string; module: "household" | "shopping" };
+export type PushData = { id?: string; module: "household" | "shopping" | "uni" };
 
 export type PushPayload = { body: string; data: PushData; title: string };
+
+/** Each module has its own Android notification channel, so the user can mute them one by one. */
+const channelFor = (payload: PushPayload) => (payload.data.module === "uni" ? UNI_PUSH_CHANNEL_ID : SHARED_PUSH_CHANNEL_ID);
 
 type Ticket = { details?: { error?: string }; status: "error" | "ok" };
 
@@ -53,7 +56,7 @@ export class PushService {
   private async sendBatch(tokens: string[], payload: PushPayload) {
     const response = await fetch(EXPO_PUSH_URL, {
       body: JSON.stringify(
-        tokens.map((to) => ({ body: payload.body, channelId: SHARED_PUSH_CHANNEL_ID, data: payload.data, sound: "default", title: payload.title, to }))
+        tokens.map((to) => ({ body: payload.body, channelId: channelFor(payload), data: payload.data, sound: "default", title: payload.title, to }))
       ),
       headers: { Accept: "application/json", "Content-Type": "application/json" },
       method: "POST"

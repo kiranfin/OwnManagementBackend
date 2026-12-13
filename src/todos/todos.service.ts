@@ -48,6 +48,11 @@ export class TodosService {
       await this.categoriesService.ensureCategoryExists(userId, dto.categoryId);
     }
 
+    if (dto.uniCourseId) {
+      const course = await this.prisma.uniCourse.findFirst({ select: { id: true }, where: { id: dto.uniCourseId, userId } });
+      if (!course) throw new BadRequestException("Fach nicht gefunden");
+    }
+
     const startAt = this.toDate(dto.startAt);
     this.ensureValidTimeRange(startAt, this.toDate(dto.endAt));
 
@@ -88,6 +93,7 @@ export class TodosService {
           startAt,
           subtasks: { create: (dto.subtasks ?? []).map((title, position) => ({ position, title: title.trim() })) },
           title: dto.title,
+          uniCourseId: dto.uniCourseId,
           userId
         },
         include: todoInclude

@@ -37,7 +37,7 @@ export class UniFeedClient {
 
   /** Reads the body as a stream and stops as soon as it is larger than the limit. */
   private async readLimited(response: Response, host: string): Promise<string> {
-    const reader = response.body?.getReader();
+    const reader = response.body?.getReader() as ReadableStreamDefaultReader<Uint8Array> | undefined;
     if (!reader) throw new UniFeedError("Der Kalender ist leer");
 
     const chunks: Uint8Array[] = [];

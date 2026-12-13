@@ -8,6 +8,6 @@ import { SharedEventsService } from "./shared-events.service";
   imports: [AuthModule],
   controllers: [PushController],
   providers: [PushService, SharedEventsService],
-  exports: [SharedEventsService]
+  exports: [PushService, SharedEventsService]
 })
 export class PushModule {}

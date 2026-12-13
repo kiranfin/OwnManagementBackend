@@ -1,4 +1,4 @@
-export type EventDiff<Incoming, Existing> = {
+export type EventDiff<Incoming> = {
   create: Incoming[];
   /** Ids of stored future events that the feed no longer lists. */
   remove: string[];
@@ -14,10 +14,10 @@ export function diffEvents<Incoming extends { startAt: Date; uid: string }, Exis
   incoming: Incoming[],
   changed: (stored: Existing, next: Incoming) => boolean,
   now: Date
-): EventDiff<Incoming, Existing> {
+): EventDiff<Incoming> {
   const stored = new Map(existing.map((event) => [event.uid, event]));
   const listed = new Set(incoming.map((event) => event.uid));
-  const diff: EventDiff<Incoming, Existing> = { create: [], remove: [], update: [] };
+  const diff: EventDiff<Incoming> = { create: [], remove: [], update: [] };
 
   for (const event of incoming) {
     const previous = stored.get(event.uid);

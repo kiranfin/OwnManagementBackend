@@ -111,6 +111,20 @@ Every todo answer carries `subtasks` (ordered by `position`). `PATCH` only chang
 - `POST /api/birthdays/import` `{ entries: [{ name, day, month, year? }] }` takes 1 to 200 people at once, for example from the phone's contacts. A person that exists already (same name ignoring case, day and month, also within the list) is skipped. Answer `{ created, skipped, invalid }`, `invalid` counts dates that do not exist (30 February).
 - All of it is scoped through the owner of the birthday.
 
+## Uni
+
+Timetable, exams and submission deadlines from the personal iCal feeds of C@MPUS and ILIAS (Uni Stuttgart). All routes are under `/api/uni` and scoped to the user.
+- Setup (done in the app, never paste the links anywhere else): in C@MPUS open the calendar export and copy the subscription link (host `campus.uni-stuttgart.de`). In ILIAS open the calendar, choose "Abonnieren", take the personal feed with an unlimited link and copy it (host `ilias3.uni-stuttgart.de`, path `calendar.php`, with a `token`). The link is the only credential: the server stores it, never logs or returns it, and only talks to these two hosts (no redirects, 2 MB, 15 s).
+- `GET /api/uni/feeds` lists the feeds with `{ source, host, urlHint, lastSuccessAt, lastError, lastEventCount, failingSince }`. `PUT /api/uni/feeds/:source` (`CAMPUS` or `ILIAS`) `{ url }` validates, saves and syncs at once, answers with that feed. `DELETE` removes the feed and keeps todos and dates. `POST /api/uni/sync` syncs all feeds, 429 within 5 minutes after the last sync.
+- A timer syncs every feed that was not tried for 4 hours. A feed that fails, is not a calendar or is suddenly empty changes nothing and only records `lastError`. After 24 hours of failures the user gets one push ("Uni Sync klappt nicht").
+- C@MPUS dates become courses (by the stable course id, an exam joins the lecture of the same title) and dates (past dates stay). ILIAS entries of the last 14 days become objects (`exc:4663205`) with a suggested course (`SURE` or `GUESS`; a sure suggestion is assigned when `autoAssign` is on). Submission deadlines (`(Abgabetermin)`) become todos (`externalKey ilias:<UID>`, area UNI, lane UNI_WORK, reminder from the settings). A changed title or time updates the todo, its status is never touched, a vanished open deadline gets `sourceMissingAt`. A deadline relative to the course start (year 1970 in the feed) gets no todo, the course shows the flag `RELATIVE_DEADLINE`. New deadlines after the first sync send a push (Android channel `uni`).
+- `GET/PATCH /api/uni/settings` `{ autoAssign, reminder (EVENING_BEFORE | DAY_BEFORE | THREE_HOURS | OFF), pushNewDeadline, pushSyncProblem }`.
+- `GET /api/uni/courses`: courses with `abbreviation, color, kinds, slots, exam, deadlineCount, openDeadlineCount, iliasObjects, flags` (`NO_DEADLINES_FROM_ILIAS`, `RELATIVE_DEADLINE`, `NO_EXAM`). `PATCH /api/uni/courses/:id` `{ abbreviation (1 to 4 characters), color, noDeadlines, archived }`.
+- `GET /api/uni/events?from&to` (ISO times, at most 62 days) answers `{ events, examCandidates }`, events carry the course tile and the ILIAS session `topic`. `PATCH /api/uni/events/:id` `{ kind: "EXAM" }` or `{ dismissed }`.
+- `GET /api/uni/ilias-links` lists the ILIAS objects to assign, `PUT /api/uni/ilias-links` `{ objectKeys, courseId | null, ignored }` assigns them (`assignedBy USER`) and moves their todos and dates.
+- `GET /api/uni/today` for Heute: `{ todayEvents, nextEvent, deadlines, nextExam, upcomingExams, openAssignments, status }`.
+- `POST /api/todos` accepts `uniCourseId` (must be a course of the user) for a submission added by hand. Todo answers carry `uniCourseId` and `sourceMissingAt`.
+
 ## Dashboard
 
 ```http
