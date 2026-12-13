@@ -1,5 +1,20 @@
-import { Area, PriorityLane } from "@prisma/client";
-import { IsBoolean, IsDateString, IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
+import { Area, PriorityLane, RecurrenceType } from "@prisma/client";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min
+} from "class-validator";
+import { MAX_RECURRENCE_INTERVAL } from "../todo-recurrence";
+import { MAX_SUBTASK_TITLE_LENGTH, MAX_SUBTASKS_PER_TODO } from "../todo-include";
 
 export class CreateTodoDto {
   @IsString()
@@ -49,4 +64,37 @@ export class CreateTodoDto {
   @IsString()
   @MaxLength(300)
   externalKey?: string;
+
+  /** Repeat rule. A repeating todo needs `startAt`. */
+  @IsOptional()
+  @IsEnum(RecurrenceType)
+  recurrenceType?: RecurrenceType;
+
+  /** Days between occurrences, required for CUSTOM_INTERVAL. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_RECURRENCE_INTERVAL)
+  recurrenceInterval?: number;
+
+  /** Weekdays of a WEEKLY rule, 1 = Monday to 7 = Sunday. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  recurrenceWeekdays?: number[];
+
+  /** No occurrence after this instant. */
+  @IsOptional()
+  @IsDateString()
+  recurrenceUntil?: string;
+
+  /** Titles of the subtasks, in order. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_SUBTASKS_PER_TODO)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(MAX_SUBTASK_TITLE_LENGTH, { each: true })
+  subtasks?: string[];
 }

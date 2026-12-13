@@ -1,0 +1,57 @@
+[
+  {
+    "id": 12192,
+    "name": "Pilot",
+    "season": 1,
+    "number": 1,
+    "type": "regular",
+    "airdate": "2008-01-20",
+    "airtime": "22:00",
+    "airstamp": "2008-01-21T03:00:00+00:00",
+    "runtime": 60
+  },
+  {
+    "id": 12193,
+    "name": "Cat's in the Bag...",
+    "season": 1,
+    "number": 2,
+    "type": "regular",
+    "airdate": "2008-01-27",
+    "airtime": "22:00",
+    "airstamp": "2008-01-28T03:00:00+00:00",
+    "runtime": 60
+  },
+  {
+    "id": 12194,
+    "name": "...and the Bag's in the River",
+    "season": 1,
+    "number": 3,
+    "type": "regular",
+    "airdate": "2008-02-10",
+    "airtime": "22:00",
+    "airstamp": "2008-02-11T03:00:00+00:00",
+    "runtime": 60
+  },
+  {
+    "id": 12199,
+    "name": "Seven Thirty-Seven",
+    "season": 2,
+    "number": 1,
+    "type": "regular",
+    "airdate": "2009-03-08",
+    "airtime": "22:00",
+    "airstamp": "2009-03-09T02:00:00+00:00",
+    "runtime": 60
+  },
+  {
+    "id": 1,
+    "name": "Special",
+    "season": 2,
+    "number": null,
+    "type": "insignificant_special",
+    "airdate": "2009-03-01",
+    "airtime": "",
+    "airstamp": null,
+    "runtime": 5
+  }
+]

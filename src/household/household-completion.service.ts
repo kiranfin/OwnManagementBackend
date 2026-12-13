@@ -1,12 +1,14 @@
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { Prisma } from "@prisma/client";
+import { AppEnv } from "../config/env.validation";
 import { personSelect, toPersonRef } from "../common/person";
+import { nextOccurrenceAfter } from "../common/recurrence";
 import { PrismaService } from "../prisma/prisma.service";
 import { SharedEventsService } from "../push/shared-events.service";
 import { COMPLETIONS_DEFAULT_LIMIT, ListCompletionsQueryDto } from "./dto/list-completions-query.dto";
 import { HouseholdService } from "./household.service";
 import { taskInclude, toTaskResponse } from "./household-task.mapper";
-import { nextDueAfterCompletion } from "./recurrence";
 import { nextAssignee } from "./rotation";
 
 /** Completing routines, who did it, rotation and the history of completions. */
@@ -15,7 +17,8 @@ export class HouseholdCompletionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly householdService: HouseholdService,
-    private readonly events: SharedEventsService
+    private readonly events: SharedEventsService,
+    private readonly config: ConfigService<AppEnv, true>
   ) {}
 
   async complete(userId: string, id: string) {
@@ -24,7 +27,12 @@ export class HouseholdCompletionService {
     const data: Prisma.HouseholdTaskUncheckedUpdateInput = {
       lastCompletedAt: completedAt,
       lastCompletedById: userId,
-      nextDueAt: nextDueAfterCompletion(task, completedAt)
+      nextDueAt: nextOccurrenceAfter(
+        task.nextDueAt,
+        { interval: task.interval, type: task.recurrenceType },
+        completedAt,
+        this.config.get("APP_TIME_ZONE", { infer: true })
+      )
     };
 
     if (task.rotate && task.householdId) {

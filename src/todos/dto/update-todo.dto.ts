@@ -1,5 +1,6 @@
-import { Area, PriorityLane, TodoStatus } from "@prisma/client";
-import { IsBoolean, IsDateString, IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
+import { Area, PriorityLane, RecurrenceType, TodoStatus } from "@prisma/client";
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { MAX_RECURRENCE_INTERVAL } from "../todo-recurrence";
 
 export class UpdateTodoDto {
   @IsOptional()
@@ -48,4 +49,25 @@ export class UpdateTodoDto {
   @IsOptional()
   @IsString()
   categoryId?: string | null;
+
+  /** Repeat rule, null stops repeating. A repeating todo needs `startAt`. */
+  @IsOptional()
+  @IsEnum(RecurrenceType)
+  recurrenceType?: RecurrenceType | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_RECURRENCE_INTERVAL)
+  recurrenceInterval?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  recurrenceWeekdays?: number[];
+
+  @IsOptional()
+  @IsDateString()
+  recurrenceUntil?: string | null;
 }

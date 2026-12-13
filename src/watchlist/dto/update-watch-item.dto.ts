@@ -1,5 +1,5 @@
 import { MediaType, WatchStatus } from "@prisma/client";
-import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from "class-validator";
+import { ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from "class-validator";
 
 export class UpdateWatchItemDto {
   @IsOptional()
@@ -57,4 +57,9 @@ export class UpdateWatchItemDto {
   @IsUrl({ protocols: ["http", "https"], require_protocol: true })
   @MaxLength(2000)
   coverUrl?: string | null;
+
+  /** false = the periodic sync skips this entry. */
+  @IsOptional()
+  @IsBoolean()
+  autoSync?: boolean;
 }

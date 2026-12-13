@@ -1,5 +1,6 @@
 import { MediaType, WatchStatus } from "@prisma/client";
-import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from "class-validator";
+import { EXTERNAL_ID_PATTERN } from "../sync/external-id";
+import { ArrayMaxSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUrl, Matches, Max, MaxLength, Min } from "class-validator";
 
 export class CreateWatchItemDto {
   @IsString()
@@ -55,4 +56,9 @@ export class CreateWatchItemDto {
   @IsUrl({ protocols: ["http", "https"], require_protocol: true })
   @MaxLength(2000)
   coverUrl?: string | null;
+
+  /** Id of the lookup result the entry was picked from (`TVMAZE:44933`, `ANILIST:21`, `IMDB:tt0111161`). */
+  @IsOptional()
+  @Matches(EXTERNAL_ID_PATTERN)
+  externalId?: string;
 }

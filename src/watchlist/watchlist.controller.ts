@@ -5,6 +5,8 @@ import { CreateWatchGenreDto, RemoveWatchGenreQueryDto } from "./dto/watch-genre
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
+import { LinkWatchItemDto } from "./dto/link-watch-item.dto";
+import { WatchSyncService } from "./sync/watch-sync.service";
 import { CreateWatchEpisodeDto } from "./dto/create-watch-episode.dto";
 import { CreateWatchItemDto } from "./dto/create-watch-item.dto";
 import { CreateWatchSeasonDto } from "./dto/create-watch-season.dto";
@@ -20,7 +22,8 @@ import { WatchlistService } from "./watchlist.service";
 export class WatchlistController {
   constructor(
     private readonly watchlistService: WatchlistService,
-    private readonly lookupService: WatchLookupService
+    private readonly lookupService: WatchLookupService,
+    private readonly syncService: WatchSyncService
   ) {}
 
   @Get()
@@ -78,6 +81,16 @@ export class WatchlistController {
     @Body() dto: UpdateWatchItemDto
   ) {
     return this.watchlistService.updateItem(user.id, id, dto);
+  }
+
+  @Post(":id/link")
+  linkItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: LinkWatchItemDto) {
+    return this.syncService.link(user.id, id, dto.externalId);
+  }
+
+  @Post(":id/sync")
+  syncItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+    return this.syncService.sync(user.id, id);
   }
 
   @Delete(":id")
