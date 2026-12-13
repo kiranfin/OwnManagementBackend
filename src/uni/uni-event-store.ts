@@ -1,4 +1,5 @@
 import { Prisma, UniEventKind, UniFeedSource } from "@prisma/client";
+import { MANUAL_UID_PREFIX } from "./uni.constants";
 import { EventDiff, sameInstant } from "./uni-event-diff";
 
 /** One stored date as the sync sees it. Both feeds write the same table, so they share this shape. */
@@ -16,10 +17,12 @@ export type EventRow = {
   uid: string;
 };
 
-export type StoredEvent = EventRow & { id: string };
+/** `edited`: the user changed the start, end or place by hand. */
+export type StoredEvent = EventRow & { edited: boolean; id: string };
 
 const eventSelect = {
   courseId: true,
+  edited: true,
   endAt: true,
   groupName: true,
   iliasObject: true,
@@ -33,9 +36,19 @@ const eventSelect = {
   uid: true
 } satisfies Prisma.UniEventSelect;
 
-/** All stored dates of one feed. */
+/** All stored dates of one feed, without the ones the user added by hand. */
 export function loadStoredEvents(tx: Prisma.TransactionClient, userId: string, source: UniFeedSource): Promise<StoredEvent[]> {
-  return tx.uniEvent.findMany({ select: eventSelect, where: { source, userId } });
+  return tx.uniEvent.findMany({ select: eventSelect, where: { NOT: { uid: { startsWith: MANUAL_UID_PREFIX } }, source, userId } });
+}
+
+/** The feed rows with the start, end and place the user edited put back, so the sync does not undo an edit. */
+export function keepEdits(rows: EventRow[], stored: StoredEvent[]): EventRow[] {
+  const edited = new Map(stored.filter((event) => event.edited).map((event) => [event.uid, event]));
+
+  return rows.map((row) => {
+    const own = edited.get(row.uid);
+    return own ? { ...row, endAt: own.endAt, location: own.location, startAt: own.startAt } : row;
+  });
 }
 
 /**

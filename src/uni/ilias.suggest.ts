@@ -22,7 +22,10 @@ function onlyOne<T>(items: T[]): T | null {
   return items.length === 1 ? items[0] : null;
 }
 
-/** The ILIAS course title and the C@MPUS title of the same course contain one another. */
+/**
+ * The ILIAS course title and the C@MPUS title of the same course contain one another. A merged course is listed once
+ * per title it knows, so several hits on the same course id still count as one.
+ */
 function matchByName(object: IliasObject, courses: SuggestCourse[]): string | null {
   if (object.objectType !== "crs") return null;
 
@@ -34,7 +37,7 @@ function matchByName(object: IliasObject, courses: SuggestCourse[]): string | nu
     (course) => course.normTitle.length >= MIN_NAME_LENGTH && (course.normTitle.includes(name) || name.includes(course.normTitle))
   );
 
-  return onlyOne(matches)?.id ?? null;
+  return onlyOne([...new Set(matches.map((course) => course.id))]);
 }
 
 /**

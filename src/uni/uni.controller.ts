@@ -4,7 +4,10 @@ import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { AssignIliasLinksDto } from "./dto/assign-ilias-links.dto";
+import { CreateUniCourseDto } from "./dto/create-uni-course.dto";
+import { CreateUniExamDto } from "./dto/create-uni-exam.dto";
 import { EventsQueryDto } from "./dto/events-query.dto";
+import { MergeUniCourseDto } from "./dto/merge-uni-course.dto";
 import { SaveUniFeedDto } from "./dto/save-uni-feed.dto";
 import { UpdateUniCourseDto } from "./dto/update-uni-course.dto";
 import { UpdateUniEventDto } from "./dto/update-uni-event.dto";
@@ -65,9 +68,29 @@ export class UniController {
     return this.courses.list(user.id);
   }
 
+  @Post("courses")
+  createCourse(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateUniCourseDto) {
+    return this.courses.create(user.id, dto);
+  }
+
+  @Delete("courses/:id")
+  removeCourse(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string) {
+    return this.courses.remove(user.id, id);
+  }
+
   @Patch("courses/:id")
   updateCourse(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: UpdateUniCourseDto) {
     return this.courses.update(user.id, id, dto);
+  }
+
+  @Post("courses/:id/exams")
+  addExam(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: CreateUniExamDto) {
+    return this.courses.addExam(user.id, id, dto);
+  }
+
+  @Post("courses/:id/merge")
+  mergeCourse(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: MergeUniCourseDto) {
+    return this.courses.merge(user.id, id, dto);
   }
 
   @Get("events")

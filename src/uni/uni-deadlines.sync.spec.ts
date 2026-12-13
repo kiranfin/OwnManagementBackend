@@ -17,6 +17,7 @@ const stored = (overrides: Partial<StoredDeadline> = {}): StoredDeadline => ({
   endAt: DUE,
   externalKey: "ilias:77_Uni_Stuttgart",
   id: "todo-1",
+  sourceEditedAt: null,
   sourceMissingAt: null,
   status: "OPEN",
   title: "Blatt 4",
@@ -86,5 +87,11 @@ describe("planDeadlines", () => {
     const [update] = plan([deadline({ courseId: "course-ase" })], [stored()]).update;
 
     expect(update.data).toEqual({ uniCourseId: "course-ase" });
+  });
+
+  it("leaves a title and due time the user edited alone, but still clears the missing flag", () => {
+    const edited = stored({ endAt: new Date("2026-12-22T10:00:00Z"), sourceEditedAt: NOW, sourceMissingAt: NOW, title: "Mein Titel" });
+
+    expect(plan([deadline()], [edited]).update).toEqual([{ data: { sourceMissingAt: null }, id: "todo-1" }]);
   });
 });

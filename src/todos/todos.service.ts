@@ -8,6 +8,7 @@ import { CreateTodoDto } from "./dto/create-todo.dto";
 import { TodoFiltersDto } from "./dto/todo-filters.dto";
 import { UpdateTodoDto } from "./dto/update-todo.dto";
 import { todoInclude } from "./todo-include";
+import { editsImportedDeadline } from "../uni/uni-deadline-edits";
 import { resolveRecurrence } from "./todo-recurrence";
 
 @Injectable()
@@ -118,6 +119,7 @@ export class TodosService {
     this.ensureValidTimeRange(startAt, endAt);
 
     const data = this.toUpdateData(dto);
+    if (editsImportedDeadline(todo, dto)) data.sourceEditedAt = new Date();
     this.applyRecurrence(data, dto, todo, startAt);
 
     return this.prisma.todo.update({ data, include: todoInclude, where: { id } });

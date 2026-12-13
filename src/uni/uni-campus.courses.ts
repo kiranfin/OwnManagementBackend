@@ -1,8 +1,9 @@
 import { colorForCourse, defaultAbbreviation } from "./uni-abbreviation";
 import { CampusEvent } from "./campus.mapper";
 import { UniColor } from "@prisma/client";
+import { CourseAliases } from "./uni-course-merge";
 
-export type CourseRef = { campusId: string | null; id: string; normTitle: string };
+export type CourseRef = CourseAliases & { campusId: string | null; id: string; normTitle: string };
 export type NewCourse = { abbreviation: string; campusId: string | null; color: UniColor; normTitle: string; title: string };
 
 export type CoursePlan = {
@@ -13,6 +14,9 @@ export type CoursePlan = {
 };
 
 const newKey = (index: number) => `new:${index}`;
+
+const hasTitle = (course: CourseRef, normTitle: string) => course.normTitle === normTitle || course.mergedNormTitles.includes(normTitle);
+const hasCampusId = (course: CourseRef, campusId: string) => course.campusId === campusId || course.mergedCampusIds.includes(campusId);
 
 /**
  * Decides which course each C@MPUS date belongs to. Dates match their course by the stable C@MPUS course id. An exam
@@ -26,9 +30,10 @@ export function planCourses(events: CampusEvent[], existing: CourseRef[]): Cours
   const ordered = [...events.filter((event) => event.kind !== "EXAM"), ...events.filter((event) => event.kind === "EXAM")];
 
   for (const event of ordered) {
-    const byTitle = () => known.find((course) => course.normTitle === event.normTitle);
-    const byId = () => (event.campusId ? known.find((course) => course.campusId === event.campusId) : undefined);
-    let course = event.kind === "EXAM" ? (byTitle() ?? byId()) : event.campusId ? byId() : byTitle();
+    const byTitle = () => known.find((course) => hasTitle(course, event.normTitle));
+    const { campusId } = event;
+    const byId = () => (campusId ? known.find((course) => hasCampusId(course, campusId)) : undefined);
+    let course = event.kind === "EXAM" ? (byTitle() ?? byId()) : campusId ? byId() : byTitle();
 
     if (!course) {
       const created: NewCourse = {
@@ -39,7 +44,7 @@ export function planCourses(events: CampusEvent[], existing: CourseRef[]): Cours
         title: event.title
       };
 
-      course = { campusId: created.campusId, id: "", key: newKey(plan.create.length), normTitle: created.normTitle };
+      course = { campusId: created.campusId, id: "", key: newKey(plan.create.length), mergedCampusIds: [], mergedNormTitles: [], normTitle: created.normTitle };
       plan.create.push(created);
       known.push(course);
     }

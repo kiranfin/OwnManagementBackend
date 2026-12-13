@@ -5,7 +5,7 @@ import { IliasSuggestion, suggestCourses } from "./ilias.suggest";
 import { LOOKBACK_DAYS } from "./uni.constants";
 import { IncomingDeadline, loadStoredDeadlines, planDeadlines, writeDeadlinePlan } from "./uni-deadlines.sync";
 import { diffEvents } from "./uni-event-diff";
-import { EventRow, eventChanged, loadStoredEvents, StoredEvent, writeEventDiff } from "./uni-event-store";
+import { EventRow, eventChanged, keepEdits, loadStoredEvents, StoredEvent, writeEventDiff } from "./uni-event-store";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -31,12 +31,14 @@ async function syncLinks(
   const { autoAssign, now, userId } = input;
   const [links, courses, campusEvents] = await Promise.all([
     tx.iliasLink.findMany({ where: { userId } }),
-    tx.uniCourse.findMany({ select: { id: true, normTitle: true }, where: { archivedAt: null, userId } }),
+    tx.uniCourse.findMany({ select: { id: true, mergedNormTitles: true, normTitle: true }, where: { archivedAt: null, userId } }),
     tx.uniEvent.findMany({ select: { courseId: true, endAt: true, kind: true, startAt: true }, where: { source: "CAMPUS", userId } })
   ]);
   const stored = new Map(links.map((link) => [link.objectKey, link]));
   const assigned = new Map(links.flatMap((link) => (link.courseId && !link.ignored ? [[link.objectKey, link.courseId] as const] : [])));
-  const suggestions = suggestCourses(objects, campusEvents, courses, assigned);
+  // A merged course also answers to the titles of the courses that were merged into it.
+  const named = courses.flatMap((course) => [course.normTitle, ...course.mergedNormTitles].map((normTitle) => ({ id: course.id, normTitle })));
+  const suggestions = suggestCourses(objects, campusEvents, named, assigned);
   const states = new Map<string, LinkState>(links.map((link) => [link.objectKey, { assignedBy: link.assignedBy, courseId: link.courseId, ignored: link.ignored }]));
   const creates: Prisma.IliasLinkCreateManyInput[] = [];
 
@@ -101,7 +103,7 @@ export async function syncIliasEntries(tx: Prisma.TransactionClient, input: Ilia
   const ignoredObjects = new Set([...states].filter(([, state]) => state.ignored).map(([key]) => key));
 
   const stored = await loadStoredEvents(tx, userId, "ILIAS");
-  await writeEventDiff(tx, userId, diffEvents<EventRow, StoredEvent>(stored, eventRows(relevant, states), eventChanged, now));
+  await writeEventDiff(tx, userId, diffEvents<EventRow, StoredEvent>(stored, keepEdits(eventRows(relevant, states), stored), eventChanged, now));
 
   const incoming: IncomingDeadline[] = relevant
     .filter((entry) => entry.kind === "DEADLINE" && !entry.relative && entry.dueAt && !ignoredObjects.has(entry.objectKey))

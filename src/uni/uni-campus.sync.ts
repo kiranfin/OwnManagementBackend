@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { CampusEvent } from "./campus.mapper";
 import { planCourses } from "./uni-campus.courses";
 import { diffEvents } from "./uni-event-diff";
-import { EventRow, eventChanged, loadStoredEvents, StoredEvent, writeEventDiff } from "./uni-event-store";
+import { EventRow, eventChanged, keepEdits, loadStoredEvents, StoredEvent, writeEventDiff } from "./uni-event-store";
 
 const NEW_COURSE_PREFIX = "new:";
 
@@ -11,8 +11,10 @@ const NEW_COURSE_PREFIX = "new:";
  * the past stay even when the feed forgets them (see `diffEvents`).
  */
 export async function syncCampusEvents(tx: Prisma.TransactionClient, userId: string, events: CampusEvent[], now: Date): Promise<void> {
-  const courses = await tx.uniCourse.findMany({ select: { campusId: true, id: true, normTitle: true }, where: { userId } });
+  const courses = await tx.uniCourse.findMany({ select: { archivedAt: true, campusId: true, id: true, mergedCampusIds: true, mergedNormTitles: true, normTitle: true }, where: { userId } });
   const plan = planCourses(events, courses);
+  // A deleted course stays as a hidden row, so its dates are not written again.
+  const hidden = new Set(courses.filter((course) => course.archivedAt).map((course) => course.id));
   const createdIds: string[] = [];
 
   for (const course of plan.create) {
@@ -27,7 +29,8 @@ export async function syncCampusEvents(tx: Prisma.TransactionClient, userId: str
     return key.startsWith(NEW_COURSE_PREFIX) ? createdIds[Number(key.slice(NEW_COURSE_PREFIX.length))] : key;
   };
 
-  const rows: EventRow[] = events.map((event) => ({
+  const visible = events.filter((event) => !hidden.has(plan.keyOf.get(event.uid) ?? ""));
+  const rows: EventRow[] = visible.map((event) => ({
     courseId: courseIdOf(event.uid),
     endAt: event.endAt,
     groupName: event.groupName,
@@ -42,5 +45,5 @@ export async function syncCampusEvents(tx: Prisma.TransactionClient, userId: str
   }));
 
   const stored = await loadStoredEvents(tx, userId, "CAMPUS");
-  await writeEventDiff(tx, userId, diffEvents<EventRow, StoredEvent>(stored, rows, eventChanged, now));
+  await writeEventDiff(tx, userId, diffEvents<EventRow, StoredEvent>(stored, keepEdits(rows, stored), eventChanged, now));
 }

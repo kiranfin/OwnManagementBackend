@@ -57,12 +57,28 @@ export class UniEventsService {
     };
   }
 
-  /** Promotes a date to an exam or hides it. Answers with the changed date. */
+  /**
+   * Promotes a date to an exam, hides it, or (for an exam) changes its start, end or place. An edit is remembered, so
+   * the next sync keeps it. Answers with the changed date.
+   */
   async update(userId: string, id: string, dto: UpdateUniEventDto): Promise<EventView> {
-    const result = await this.prisma.uniEvent.updateMany({ data: dto, where: { id, userId } });
+    const { endAt, location, startAt, ...flags } = dto;
+    const edits = { ...(endAt ? { endAt: new Date(endAt) } : {}), ...(location !== undefined ? { location } : {}), ...(startAt ? { startAt: new Date(startAt) } : {}) };
+
+    if (Object.keys(edits).length > 0) await this.checkExamEdit(userId, id, edits);
+
+    const result = await this.prisma.uniEvent.updateMany({ data: { ...flags, ...edits, ...(Object.keys(edits).length > 0 ? { edited: true } : {}) }, where: { id, userId } });
     if (result.count === 0) throw new NotFoundException("Termin nicht gefunden");
 
     const event = await this.prisma.uniEvent.findFirstOrThrow({ select: eventRecordSelect, where: { id, userId } });
     return toEventView(event, await loadCourseRefs(this.prisma, userId), new Map());
+  }
+
+  /** Only exams are edited by hand, and the end must come after the start. */
+  private async checkExamEdit(userId: string, id: string, edits: { endAt?: Date; startAt?: Date }): Promise<void> {
+    const event = await this.prisma.uniEvent.findFirst({ select: { endAt: true, kind: true, startAt: true }, where: { id, userId } });
+    if (!event) throw new NotFoundException("Termin nicht gefunden");
+    if (event.kind !== "EXAM") throw new BadRequestException("Nur Prüfungen lassen sich bearbeiten");
+    if (!((edits.endAt ?? event.endAt) > (edits.startAt ?? event.startAt))) throw new BadRequestException("Das Ende muss nach dem Beginn liegen");
   }
 }

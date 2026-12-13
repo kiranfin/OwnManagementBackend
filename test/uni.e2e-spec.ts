@@ -16,7 +16,7 @@ const CAMPUS_URL = "https://campus.uni-stuttgart.de/cusonline/ical?token=abc123"
 const ILIAS_URL = "https://ilias3.uni-stuttgart.de/calendar.php?token=abc123";
 
 type Todo = { endAt: string; externalKey: string | null; id: string; priorityLane: string; reminderAt: string | null; status: string; title: string; uniCourseId: string | null };
-type Course = { abbreviation: string; exam: { startAt: string } | null; id: string; title: string };
+type Course = { abbreviation: string; archived: boolean; exam: { startAt: string } | null; id: string; slots: unknown[]; title: string };
 type Link = { assignedBy: string | null; courseId: string | null; label: string; objectKey: string; suggestion: string | null };
 
 describe("Uni (e2e)", () => {
@@ -161,6 +161,117 @@ describe("Uni (e2e)", () => {
     const created = await request(server()).post("/api/todos").set(bearer(owner)).send({ area: "UNI", priorityLane: "UNI_WORK", title: "Eigene Abgabe", uniCourseId: course.id }).expect(201);
 
     expect(created.body).toMatchObject({ sourceMissingAt: null, uniCourseId: course.id });
+  });
+
+  it("renames a course and merges two courses, which stay merged through the next sync", async () => {
+    const before = await courses(owner);
+    const source = before.find((item) => item.title.startsWith("Komplexit"));
+    const target = before.find((item) => item.id !== source?.id);
+
+    expect(source).toBeDefined();
+    expect(target).toBeDefined();
+
+    const renamed = await request(server()).patch(`/api/uni/courses/${target?.id}`).set(bearer(owner)).send({ title: "  Mein Fach  " }).expect(200);
+    expect(renamed.body).toMatchObject({ title: "Mein Fach" });
+    await request(server()).patch(`/api/uni/courses/${target?.id}`).set(bearer(owner)).send({ title: "   " }).expect(400);
+
+    await request(server()).post(`/api/uni/courses/${source?.id}/merge`).set(bearer(owner)).send({ intoId: source?.id }).expect(400);
+    await request(server()).post(`/api/uni/courses/${source?.id}/merge`).set(bearer(stranger)).send({ intoId: target?.id }).expect(404);
+    await request(server()).post(`/api/uni/courses/${source?.id}/merge`).set(bearer(owner)).send({ intoId: "missing" }).expect(404);
+
+    const merged = await request(server()).post(`/api/uni/courses/${source?.id}/merge`).set(bearer(owner)).send({ intoId: target?.id }).expect(201);
+    expect(merged.body).toMatchObject({ id: target?.id, title: "Mein Fach" });
+
+    const after = await courses(owner);
+    expect(after.length).toBe(before.length - 1);
+    expect(after.some((item) => item.id === source?.id)).toBe(false);
+    expect((await uniTodos(owner)).some((todo) => todo.uniCourseId === source?.id)).toBe(false);
+
+    await app.get(UniSyncService).syncUser(owner.id, "CAMPUS");
+    const synced = await courses(owner);
+    expect(synced.length).toBe(after.length);
+    expect(synced.find((item) => item.id === target?.id)?.title).toBe("Mein Fach");
+  });
+
+  it("edits an exam by hand and an imported deadline, and the next sync keeps both", async () => {
+    const withExam = (await courses(owner)).find((item) => item.exam);
+    const exam = withExam?.exam as { id: string; startAt: string };
+
+    expect(exam).toBeDefined();
+
+    const startAt = "2027-03-10T08:00:00.000Z";
+    const edited = await request(server()).patch(`/api/uni/events/${exam.id}`).set(bearer(owner)).send({ endAt: "2027-03-10T10:00:00.000Z", location: "  Audimax  ", startAt }).expect(200);
+    expect(edited.body).toMatchObject({ location: "Audimax", startAt });
+
+    await request(server()).patch(`/api/uni/events/${exam.id}`).set(bearer(owner)).send({ endAt: "2027-03-10T07:00:00.000Z" }).expect(400);
+    await request(server()).patch(`/api/uni/events/${exam.id}`).set(bearer(stranger)).send({ location: "x" }).expect(404);
+
+    const [lecture] = (await request(server()).get("/api/uni/events?from=2026-12-14T00:00:00Z&to=2026-12-21T00:00:00Z").set(bearer(owner))).body.events as Array<{ id: string }>;
+    await request(server()).patch(`/api/uni/events/${lecture.id}`).set(bearer(owner)).send({ location: "x" }).expect(400);
+
+    const [deadline] = await uniTodos(owner);
+    await request(server()).patch(`/api/todos/${deadline.id}`).set(bearer(owner)).send({ title: "Mein Blatt" }).expect(200);
+
+    await app.get(UniSyncService).syncUser(owner.id);
+
+    const after = (await courses(owner)).find((item) => item.id === withExam?.id);
+    expect(after?.exam).toMatchObject({ id: exam.id, location: "Audimax", startAt });
+    expect((await todos(owner)).find((todo) => todo.id === deadline.id)?.title).toBe("Mein Blatt");
+
+    await request(server()).patch(`/api/uni/events/${exam.id}`).set(bearer(owner)).send({ dismissed: true }).expect(200);
+    expect((await courses(owner)).find((item) => item.id === withExam?.id)?.exam).toBeNull();
+  });
+
+  it("adds a course by hand and deletes it again", async () => {
+    const created = await request(server()).post("/api/uni/courses").set(bearer(owner)).send({ abbreviation: "EIG", color: "RED", title: "  Eigenes Fach  " }).expect(201);
+    expect(created.body).toMatchObject({ abbreviation: "EIG", archived: false, color: "RED", title: "Eigenes Fach" });
+
+    await request(server()).post("/api/uni/courses").set(bearer(owner)).send({ title: "eigenes fach" }).expect(400);
+    await request(server()).post("/api/uni/courses").set(bearer(owner)).send({ title: "!!!" }).expect(400);
+
+    const id = (created.body as Course).id;
+    await request(server()).delete(`/api/uni/courses/${id}`).set(bearer(stranger)).expect(404);
+    await request(server()).delete(`/api/uni/courses/${id}`).set(bearer(owner)).expect(200);
+
+    expect((await courses(owner)).some((item) => item.id === id)).toBe(false);
+  });
+
+  it("hides a course from C@MPUS for good when it is deleted, and brings it back when it is added again", async () => {
+    const before = await courses(owner);
+    const course = before.find((item) => !item.archived && item.title.startsWith("Optische")) ?? before.find((item) => !item.archived && !item.exam);
+
+    expect(course).toBeDefined();
+
+    await request(server()).delete(`/api/uni/courses/${course?.id}`).set(bearer(owner)).expect(200);
+    await app.get(UniSyncService).syncUser(owner.id, "CAMPUS");
+
+    const after = await courses(owner);
+    expect(after.length).toBe(before.length);
+    expect(after.find((item) => item.id === course?.id)).toMatchObject({ archived: true, slots: [] });
+
+    const back = await request(server()).post("/api/uni/courses").set(bearer(owner)).send({ title: course?.title }).expect(201);
+    expect(back.body).toMatchObject({ archived: false, id: course?.id });
+
+    await app.get(UniSyncService).syncUser(owner.id, "CAMPUS");
+    expect((await courses(owner)).find((item) => item.id === course?.id)?.slots.length).toBeGreaterThan(0);
+  });
+
+  it("adds an exam by hand to a course, and the sync leaves it alone", async () => {
+    const course = (await courses(owner)).find((item) => !item.archived && !item.exam);
+
+    expect(course).toBeDefined();
+
+    const exam = { endAt: "2027-03-15T10:00:00.000Z", location: " Audimax ", startAt: "2027-03-15T08:00:00.000Z" };
+    await request(server()).post(`/api/uni/courses/${course?.id}/exams`).set(bearer(owner)).send({ ...exam, endAt: exam.startAt }).expect(400);
+    await request(server()).post(`/api/uni/courses/${course?.id}/exams`).set(bearer(stranger)).send(exam).expect(404);
+
+    const added = await request(server()).post(`/api/uni/courses/${course?.id}/exams`).set(bearer(owner)).send(exam).expect(201);
+    expect(added.body).toMatchObject({ exam: { location: "Audimax", startAt: exam.startAt }, id: course?.id });
+
+    await app.get(UniSyncService).syncUser(owner.id);
+    await app.get(UniSyncService).syncUser(owner.id, "CAMPUS");
+
+    expect((await courses(owner)).find((item) => item.id === course?.id)?.exam).toMatchObject({ location: "Audimax", startAt: exam.startAt });
   });
 
   it("removes a feed and keeps its todos", async () => {

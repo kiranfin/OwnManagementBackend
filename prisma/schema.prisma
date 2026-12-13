@@ -106,6 +106,8 @@ model Todo {
   uniObjectKey        String?
   /// Set while the ILIAS feed no longer lists this open deadline, cleared when it returns.
   sourceMissingAt     DateTime?
+  /// The user changed the title or the due time of an imported ILIAS deadline, so the sync stops overwriting them.
+  sourceEditedAt      DateTime?
 
   category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -890,6 +892,10 @@ model UniCourse {
   title        String
   /// Title in the comparable form of `normalizeTitle`, used to match feeds against each other.
   normTitle    String
+  /// C@MPUS course ids of courses that were merged into this one, so the next sync keeps adding their dates here.
+  mergedCampusIds  String[] @default([])
+  /// Comparable titles of merged courses, for exams and ILIAS courses that name them.
+  mergedNormTitles String[] @default([])
   abbreviation String
   color        UniColor
   /// The user said this course has no submissions, so the app stops warning about missing deadlines.
@@ -922,6 +928,8 @@ model UniEvent {
   dismissed        Boolean       @default(false)
   /// An ILIAS entry that looks like a submission deadline but does not say so. It stays an event until the user confirms it.
   possibleDeadline Boolean       @default(false)
+  /// The user changed the start, end or place by hand (an exam), so the sync keeps those values.
+  edited           Boolean       @default(false)
 
   user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   course UniCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)

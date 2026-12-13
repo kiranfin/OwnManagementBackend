@@ -6,6 +6,9 @@ export const UNI_FEED_HOSTS = {
   ILIAS: "ilias3.uni-stuttgart.de"
 } as const satisfies Record<UniFeedSource, string>;
 
+/** `uid` prefix of dates the user added by hand (exams). The feeds never list them, so the sync must not delete them. */
+export const MANUAL_UID_PREFIX = "manual:";
+
 /** Zone of both feeds. Floating times and all day deadlines are read on this clock, whatever `APP_TIME_ZONE` is. */
 export const UNI_TIME_ZONE = "Europe/Berlin";
 

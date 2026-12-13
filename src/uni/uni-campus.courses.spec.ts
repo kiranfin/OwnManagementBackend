@@ -14,6 +14,8 @@ const event = (uid: string, title: string, campusId: string | null, kind: Campus
   uid
 });
 
+const NO_ALIASES = { mergedCampusIds: [], mergedNormTitles: [] };
+
 describe("planCourses", () => {
   it("creates one course per C@MPUS course id", () => {
     const plan = planCourses([event("1", "Advanced Software Engineering", "10"), event("2", "Advanced Software Engineering", "10"), event("3", "Komplexität", "20")], []);
@@ -42,7 +44,7 @@ describe("planCourses", () => {
   it("finds existing courses and continues the color order after them", () => {
     const plan = planCourses(
       [event("1", "Advanced Software Engineering", "10"), event("2", "Optik", "40")],
-      [{ campusId: "10", id: "course-ase", normTitle: "advanced software engineering" }]
+      [{ ...NO_ALIASES, campusId: "10", id: "course-ase", normTitle: "advanced software engineering" }]
     );
 
     expect(plan.keyOf.get("1")).toBe("course-ase");
@@ -53,5 +55,13 @@ describe("planCourses", () => {
     const plan = planCourses([event("1", "Tag der Lehre", null), event("2", "Tag der Lehre", null)], []);
 
     expect(plan.create).toHaveLength(1);
+  });
+
+  it("adds the dates of a merged course to the course it was merged into", () => {
+    const merged = { campusId: "10", id: "course-ase", mergedCampusIds: ["11"], mergedNormTitles: ["ase übung"], normTitle: "ase vorlesung" };
+    const plan = planCourses([event("lecture", "ASE Vorlesung", "10"), event("exercise", "ASE Übung", "11", "EXERCISE"), event("exam", "ASE Übung", "99", "EXAM")], [merged]);
+
+    expect(plan.create).toEqual([]);
+    expect([...plan.keyOf.values()]).toEqual(["course-ase", "course-ase", "course-ase"]);
   });
 });

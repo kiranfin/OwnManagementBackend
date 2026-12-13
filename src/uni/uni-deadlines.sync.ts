@@ -11,6 +11,7 @@ export type StoredDeadline = {
   endAt: Date | null;
   externalKey: string | null;
   id: string;
+  sourceEditedAt: Date | null;
   sourceMissingAt: Date | null;
   status: TodoStatus;
   title: string;
@@ -51,9 +52,10 @@ function reminderData(reminder: UniReminder, dueAt: Date, now: Date) {
 function updateFor(stored: StoredDeadline, next: IncomingDeadline, input: PlanInput): Prisma.TodoUncheckedUpdateInput {
   const data: Prisma.TodoUncheckedUpdateInput = {};
 
-  if (stored.title !== next.title) data.title = next.title;
+  // A title or due time the user changed by hand stays, only the course and the missing flag still follow the feed.
+  if (!stored.sourceEditedAt && stored.title !== next.title) data.title = next.title;
 
-  if (stored.endAt?.getTime() !== next.dueAt.getTime()) {
+  if (!stored.sourceEditedAt && stored.endAt?.getTime() !== next.dueAt.getTime()) {
     Object.assign(data, { endAt: next.dueAt, startAt: next.dueAt }, reminderData(input.reminder, next.dueAt, input.now));
   }
 
@@ -66,7 +68,7 @@ function updateFor(stored: StoredDeadline, next: IncomingDeadline, input: PlanIn
 
 /**
  * Decides what the ILIAS deadlines do to the todos. New deadlines become todos, a changed title or due time updates the
- * todo (never its status, so done stays done), and an open todo whose deadline the feed no longer lists is flagged.
+ * todo (never its status, so done stays done, and never a title or time the user edited), and an open todo whose deadline the feed no longer lists is flagged.
  */
 export function planDeadlines(input: PlanInput): DeadlinePlan {
   const plan: DeadlinePlan = { create: [], created: [], update: [] };
@@ -119,7 +121,7 @@ export function planDeadlines(input: PlanInput): DeadlinePlan {
 /** Loads the todos the plan needs in one query: the ones of the incoming deadlines and the open ones in the feed window. */
 export function loadStoredDeadlines(tx: Prisma.TransactionClient, userId: string, incoming: IncomingDeadline[], cutoff: Date): Promise<StoredDeadline[]> {
   return tx.todo.findMany({
-    select: { endAt: true, externalKey: true, id: true, sourceMissingAt: true, status: true, title: true, uniCourseId: true, uniObjectKey: true },
+    select: { endAt: true, externalKey: true, id: true, sourceEditedAt: true, sourceMissingAt: true, status: true, title: true, uniCourseId: true, uniObjectKey: true },
     where: {
       externalKey: { startsWith: DEADLINE_KEY_PREFIX },
       OR: [{ externalKey: { in: incoming.map((deadline) => `${DEADLINE_KEY_PREFIX}${deadline.uid}`) } }, { endAt: { gte: cutoff }, status: "OPEN" }],
