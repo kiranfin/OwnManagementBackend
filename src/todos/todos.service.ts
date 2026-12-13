@@ -8,6 +8,7 @@ import { CreateTodoDto } from "./dto/create-todo.dto";
 import { TodoFiltersDto } from "./dto/todo-filters.dto";
 import { UpdateTodoDto } from "./dto/update-todo.dto";
 import { todoInclude } from "./todo-include";
+import { editsImportedDeadline } from "../uni/uni-deadline-edits";
 import { resolveRecurrence } from "./todo-recurrence";
 
 @Injectable()
@@ -46,6 +47,11 @@ export class TodosService {
   async create(userId: string, dto: CreateTodoDto) {
     if (dto.categoryId) {
       await this.categoriesService.ensureCategoryExists(userId, dto.categoryId);
+    }
+
+    if (dto.uniCourseId) {
+      const course = await this.prisma.uniCourse.findFirst({ select: { id: true }, where: { id: dto.uniCourseId, userId } });
+      if (!course) throw new BadRequestException("Fach nicht gefunden");
     }
 
     const startAt = this.toDate(dto.startAt);
@@ -88,6 +94,7 @@ export class TodosService {
           startAt,
           subtasks: { create: (dto.subtasks ?? []).map((title, position) => ({ position, title: title.trim() })) },
           title: dto.title,
+          uniCourseId: dto.uniCourseId,
           userId
         },
         include: todoInclude
@@ -112,6 +119,7 @@ export class TodosService {
     this.ensureValidTimeRange(startAt, endAt);
 
     const data = this.toUpdateData(dto);
+    if (editsImportedDeadline(todo, dto)) data.sourceEditedAt = new Date();
     this.applyRecurrence(data, dto, todo, startAt);
 
     return this.prisma.todo.update({ data, include: todoInclude, where: { id } });

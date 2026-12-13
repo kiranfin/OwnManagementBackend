@@ -65,6 +65,11 @@ export class CreateTodoDto {
   @MaxLength(300)
   externalKey?: string;
 
+  /** Uni course of a submission the user adds by hand ("Abgabe anlegen"). Must belong to the user. */
+  @IsOptional()
+  @IsString()
+  uniCourseId?: string;
+
   /** Repeat rule. A repeating todo needs `startAt`. */
   @IsOptional()
   @IsEnum(RecurrenceType)

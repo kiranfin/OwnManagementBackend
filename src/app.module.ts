@@ -18,6 +18,7 @@ import { ServerModule } from "./server/server.module";
 import { ShoppingModule } from "./shopping/shopping.module";
 import { TodosModule } from "./todos/todos.module";
 import { TransitModule } from "./transit/transit.module";
+import { UniModule } from "./uni/uni.module";
 import { WatchlistModule } from "./watchlist/watchlist.module";
 import { WeatherModule } from "./weather/weather.module";
 
@@ -44,6 +45,7 @@ import { WeatherModule } from "./weather/weather.module";
     ShoppingModule,
     TodosModule,
     TransitModule,
+    UniModule,
     WatchlistModule,
     WeatherModule
   ],

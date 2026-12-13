@@ -6,5 +6,8 @@ export const PUSH_BATCH_SIZE = 100;
 /** Android notification channel the app creates for these messages, the two must match. */
 export const SHARED_PUSH_CHANNEL_ID = "shared-household";
 
+/** Android notification channel of the Uni module (new deadlines, sync problems), must match the app. */
+export const UNI_PUSH_CHANNEL_ID = "uni";
+
 /** Expo push tokens look like `ExponentPushToken[xxxx]`. */
 export const EXPO_PUSH_TOKEN_PATTERN = /^(Exponent|Expo)PushToken\[[^\]\s]+\]$/;
