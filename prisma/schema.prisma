@@ -906,20 +906,22 @@ model UniCourse {
 }
 
 model UniEvent {
-  id          String        @id @default(cuid())
-  userId      String
-  courseId    String?
-  source      UniFeedSource
-  uid         String
-  kind        UniEventKind
-  title       String
-  startAt     DateTime
-  endAt       DateTime
-  location    String?
-  groupName   String?
+  id               String        @id @default(cuid())
+  userId           String
+  courseId         String?
+  source           UniFeedSource
+  uid              String
+  kind             UniEventKind
+  title            String
+  startAt          DateTime
+  endAt            DateTime
+  location         String?
+  groupName        String?
   /// ILIAS object of a session ("sess:4649672"), used for topics and exam candidates.
-  iliasObject String?
-  dismissed   Boolean       @default(false)
+  iliasObject      String?
+  dismissed        Boolean       @default(false)
+  /// An ILIAS entry that looks like a submission deadline but does not say so. It stays an event until the user confirms it.
+  possibleDeadline Boolean       @default(false)
 
   user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   course UniCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)
@@ -931,17 +933,19 @@ model UniEvent {
 
 /// An ILIAS object (exercise, course, group or session) and the Uni course it belongs to.
 model IliasLink {
-  id                String         @id @default(cuid())
-  userId            String
+  id                  String         @id @default(cuid())
+  userId              String
   /// Type and id of the object in the ILIAS link, for example "exc:4663205".
-  objectKey         String
-  label             String
-  courseId          String?
-  ignored           Boolean        @default(false)
-  assignedBy        UniAssignedBy?
-  suggestedCourseId String?
-  suggestion        UniSuggestion?
-  lastSeenAt        DateTime
+  objectKey           String
+  label               String
+  courseId            String?
+  ignored             Boolean        @default(false)
+  assignedBy          UniAssignedBy?
+  suggestedCourseId   String?
+  suggestion          UniSuggestion?
+  lastSeenAt          DateTime
+  /// The object has a deadline relative to the course start. ILIAS exports it without a real date, so it gets no todo.
+  hasRelativeDeadline Boolean        @default(false)
 
   user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   course UniCourse? @relation(fields: [courseId], references: [id], onDelete: SetNull)

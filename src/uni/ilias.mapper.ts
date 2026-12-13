@@ -17,6 +17,8 @@ export type IliasEntry = {
   /** ILIAS exports a relative deadline (days after the start of the course) with a date in 1970, it has no real due date. */
   relative: boolean;
   startAt: Date;
+  /** The cut off ILIAS suffix, for example `Beginn der Anmeldung`, `null` if there was none. */
+  suffix: string | null;
   title: string;
   uid: string;
 };
@@ -68,6 +70,7 @@ export function classifyIliasEvent(event: IcsEvent): IliasEntry | null {
     refId: link[2],
     relative: dueAt !== null && dueAt.getUTCFullYear() < FIRST_REAL_YEAR,
     startAt,
+    suffix: suffix ?? null,
     title: event.summary.replace(SUFFIX, "").trim() || event.summary.trim(),
     uid: event.uid
   };

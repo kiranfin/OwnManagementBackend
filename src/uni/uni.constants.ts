@@ -27,3 +27,10 @@ export const TODAY_DEADLINE_DAYS = 14;
 /** Clock time an all day deadline is due at, on the `UNI_TIME_ZONE` wall clock. */
 export const ALL_DAY_DEADLINE_HOUR = 23;
 export const ALL_DAY_DEADLINE_MINUTE = 59;
+
+/** Exams further away than this are not listed as upcoming on Heute. */
+export const UPCOMING_EXAM_DAYS = 30;
+/** Longest range `GET /api/uni/events` answers. */
+export const MAX_EVENT_RANGE_DAYS = 62;
+/** Hour of the evening reminder the day before a deadline. */
+export const EVENING_REMINDER_HOUR = 20;

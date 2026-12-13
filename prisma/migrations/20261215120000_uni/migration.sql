@@ -81,6 +81,7 @@ CREATE TABLE "UniEvent" (
     "groupName" TEXT,
     "iliasObject" TEXT,
     "dismissed" BOOLEAN NOT NULL DEFAULT false,
+    "possibleDeadline" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "UniEvent_pkey" PRIMARY KEY ("id")
 );
@@ -97,6 +98,7 @@ CREATE TABLE "IliasLink" (
     "suggestedCourseId" TEXT,
     "suggestion" "UniSuggestion",
     "lastSeenAt" TIMESTAMP(3) NOT NULL,
+    "hasRelativeDeadline" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "IliasLink_pkey" PRIMARY KEY ("id")
 );

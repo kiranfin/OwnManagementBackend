@@ -78,3 +78,12 @@ describe("classifyIliasEvent", () => {
     expect(classifyIliasEvent(event("Blatt (Abgabetermin)", "https://example.org/", { allDay: true, day: "2026-12-01" }))).toBeNull();
   });
 });
+
+describe("IliasEntry.suffix", () => {
+  it("keeps the cut off suffix so a registration window can be told apart", () => {
+    const suffixes = byObject("grp:4636911").map((entry) => entry.suffix);
+
+    expect(suffixes).toEqual(["Beginn der Anmeldung", "Ende der Anmeldung"]);
+    expect(byObject("crs:4554745")[0].suffix).toBeNull();
+  });
+});
