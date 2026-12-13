@@ -78,6 +78,25 @@ describe("Watchlist sync (e2e)", () => {
     expect(again.seasons[0].episodes[0].watched).toBe(true);
   });
 
+  it("fills in the episodes when an entry with a link is created, without a manual refresh", async () => {
+    const item = await createItem({ externalId: "TVMAZE:168", mediaType: "SERIES", title: "Sofort" });
+
+    expect(item.syncedAt).not.toBeNull();
+    expect(item.totalEpisodes).toBe(2);
+    expect(item.nextEpisodeLabel).toBe("Folge 2");
+    expect(item.seasons[0].episodes.map((episode) => episode.episodeNumber)).toEqual([1, 2]);
+  });
+
+  it("still creates the entry when the source is down, and leaves it for the timer", async () => {
+    fetchSpy.mockImplementationOnce(() => Promise.resolve(new Response("nope", { status: 500 })));
+
+    const item = await createItem({ externalId: "TVMAZE:167", mediaType: "SERIES", title: "Später" });
+
+    expect(item.externalId).toBe("TVMAZE:167");
+    expect(item.syncedAt).toBeNull();
+    expect(item.seasons).toHaveLength(0);
+  });
+
   it("answers a repeated sync within a minute without asking the source again", async () => {
     const item = await createItem({ externalId: "TVMAZE:170", mediaType: "SERIES", title: "Serie 2" });
     await post(`/${item.id}/sync`).expect(201);
@@ -105,6 +124,7 @@ describe("Watchlist sync (e2e)", () => {
   });
 
   it("answers 502 when the source is down", async () => {
+    fetchSpy.mockImplementationOnce(() => Promise.resolve(new Response("nope", { status: 500 })));
     const item = await createItem({ externalId: "TVMAZE:172", mediaType: "SERIES", title: "Kaputt" });
     fetchSpy.mockImplementationOnce(() => Promise.resolve(new Response("nope", { status: 500 })));
 

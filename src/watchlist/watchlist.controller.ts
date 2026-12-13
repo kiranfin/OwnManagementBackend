@@ -32,8 +32,10 @@ export class WatchlistController {
   }
 
   @Post()
-  createItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWatchItemDto) {
-    return this.watchlistService.createItem(user.id, dto);
+  async createItem(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWatchItemDto) {
+    const item = await this.watchlistService.createItem(user.id, dto);
+
+    return item.externalId ? this.syncService.syncCreated(user.id, item.id) : item;
   }
 
   /** Searches public movie, series and anime databases to fill in a new entry. */
