@@ -1,25 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertValidDate, birthdayDateError } from "./birthday-date";
+import { birthdayInclude } from "./birthday-include";
 import { CreateBirthdayDto } from "./dto/create-birthday.dto";
+import { ImportBirthdaysDto } from "./dto/import-birthdays.dto";
 import { UpdateBirthdayDto } from "./dto/update-birthday.dto";
-
-function isLeapYear(year: number) {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-}
-
-/** Feb 29 is allowed without a year, with a year it must be a leap year. */
-function assertValidDate(day: number, month: number, year: number | null | undefined) {
-  const daysInMonth = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
-
-  if (day > daysInMonth) {
-    throw new BadRequestException(`Invalid date: day ${day} does not exist in month ${month}`);
-  }
-
-  if (month === 2 && day === 29 && year != null && !isLeapYear(year)) {
-    throw new BadRequestException(`Invalid date: ${year} is not a leap year`);
-  }
-}
 
 @Injectable()
 export class BirthdaysService {
@@ -27,6 +13,7 @@ export class BirthdaysService {
 
   findAll(userId: string) {
     return this.prisma.birthday.findMany({
+      include: birthdayInclude,
       orderBy: [{ month: "asc" }, { day: "asc" }, { name: "asc" }],
       where: { userId }
     });
@@ -38,13 +25,41 @@ export class BirthdaysService {
     return this.prisma.birthday.create({
       data: {
         day: dto.day,
+        leadDays: dto.leadDays,
         month: dto.month,
         name: dto.name,
         note: dto.note,
         userId,
         year: dto.year
-      }
+      },
+      include: birthdayInclude
     });
+  }
+
+  /**
+   * Adds many people at once, for example from the contacts. A person that exists already (same name ignoring case,
+   * day and month) is skipped, also within the list itself. Dates that do not exist are counted as invalid.
+   */
+  async importMany(userId: string, dto: ImportBirthdaysDto) {
+    const existing = await this.prisma.birthday.findMany({ select: { day: true, month: true, name: true }, where: { userId } });
+    const known = new Set(existing.map((entry) => duplicateKey(entry)));
+    const toCreate: ImportBirthdaysDto["entries"] = [];
+    let invalid = 0;
+
+    for (const entry of dto.entries) {
+      if (birthdayDateError(entry.day, entry.month, entry.year)) {
+        invalid++;
+      } else if (!known.has(duplicateKey(entry))) {
+        known.add(duplicateKey(entry));
+        toCreate.push(entry);
+      }
+    }
+
+    await this.prisma.birthday.createMany({
+      data: toCreate.map((entry) => ({ day: entry.day, month: entry.month, name: entry.name.trim(), userId, year: entry.year }))
+    });
+
+    return { created: toCreate.length, invalid, skipped: dto.entries.length - toCreate.length - invalid };
   }
 
   async update(userId: string, id: string, dto: UpdateBirthdayDto) {
@@ -58,6 +73,7 @@ export class BirthdaysService {
 
     return this.prisma.birthday.update({
       data: this.toUpdateData(dto),
+      include: birthdayInclude,
       where: { id }
     });
   }
@@ -92,7 +108,10 @@ export class BirthdaysService {
     if (dto.month !== undefined) data.month = dto.month;
     if (dto.year !== undefined) data.year = dto.year;
     if (dto.note !== undefined) data.note = dto.note;
+    if (dto.leadDays !== undefined) data.leadDays = dto.leadDays;
 
     return data;
   }
 }
+
+const duplicateKey = (entry: { day: number; month: number; name: string }) => `${entry.month}-${entry.day}-${entry.name.trim().toLowerCase()}`;

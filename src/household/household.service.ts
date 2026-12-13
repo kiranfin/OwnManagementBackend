@@ -8,7 +8,7 @@ import { SharedEventsService } from "../push/shared-events.service";
 import { CreateHouseholdTaskDto } from "./dto/create-household-task.dto";
 import { UpdateHouseholdTaskDto } from "./dto/update-household-task.dto";
 import { taskInclude, toTaskResponse } from "./household-task.mapper";
-import { validateInterval } from "./recurrence";
+import { validateInterval } from "../common/recurrence";
 
 /** Routines (household tasks), private to one user or shared with the household. */
 @Injectable()

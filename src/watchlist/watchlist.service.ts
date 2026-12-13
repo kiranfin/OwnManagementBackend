@@ -1,6 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { assertSourceMatchesType } from "./sync/external-id";
+import { watchItemInclude } from "./watch-item-include";
 import { ImportWatchItemsDto } from "./dto/import-watch-items.dto";
 import { CreateWatchGenreDto, RemoveWatchGenreQueryDto } from "./dto/watch-genre.dto";
 import { ParsedWatchItem, parseWatchlistImport, WatchlistImportError } from "./import/watchlist-import.parser";
@@ -17,7 +19,7 @@ export class WatchlistService {
 
   findItems(userId: string) {
     return this.prisma.watchItem.findMany({
-      include: this.itemInclude(),
+      include: watchItemInclude,
       orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
       where: { userId }
     });
@@ -73,9 +75,12 @@ export class WatchlistService {
   }
 
   createItem(userId: string, dto: CreateWatchItemDto) {
+    if (dto.externalId) assertSourceMatchesType(dto.mediaType, dto.externalId);
+
     return this.prisma.watchItem.create({
       data: {
         coverUrl: dto.coverUrl,
+        externalId: dto.externalId,
         genres: normalizeGenres(dto.genres),
         mediaType: dto.mediaType,
         notes: dto.notes,
@@ -88,7 +93,7 @@ export class WatchlistService {
         totalEpisodes: dto.totalEpisodes,
         userId
       },
-      include: this.itemInclude()
+      include: watchItemInclude
     });
   }
 
@@ -164,7 +169,7 @@ export class WatchlistService {
 
     return this.prisma.watchItem.update({
       data: this.toUpdateData(dto),
-      include: this.itemInclude(),
+      include: watchItemInclude,
       where: { id }
     });
   }
@@ -188,7 +193,7 @@ export class WatchlistService {
     // The version in the path makes the app load the new image instead of a cached one.
     return this.prisma.watchItem.update({
       data: { coverUrl: `/watchlist/${id}/cover?v=${Date.now()}` },
-      include: this.itemInclude(),
+      include: watchItemInclude,
       where: { id }
     });
   }
@@ -209,7 +214,7 @@ export class WatchlistService {
 
     return this.prisma.watchItem.update({
       data: { coverUrl: null },
-      include: this.itemInclude(),
+      include: watchItemInclude,
       where: { id }
     });
   }
@@ -354,22 +359,10 @@ export class WatchlistService {
     return episode;
   }
 
-  private itemInclude() {
-    return {
-      seasons: {
-        include: {
-          episodes: {
-            orderBy: { episodeNumber: "asc" as const }
-          }
-        },
-        orderBy: { seasonNumber: "asc" as const }
-      }
-    };
-  }
-
   private toUpdateData(dto: UpdateWatchItemDto): Prisma.WatchItemUpdateInput {
     const data: Prisma.WatchItemUpdateInput = {};
 
+    if (dto.autoSync !== undefined) data.autoSync = dto.autoSync;
     if (dto.coverUrl !== undefined) data.coverUrl = dto.coverUrl;
     if (dto.genres !== undefined) data.genres = normalizeGenres(dto.genres);
     if (dto.mediaType !== undefined) data.mediaType = dto.mediaType;

@@ -83,11 +83,33 @@ PATCH /api/todos/:id
 DELETE /api/todos/:id
 PATCH /api/todos/:id/complete
 PATCH /api/todos/:id/reopen
+PATCH /api/todos/:id/skip
+POST /api/todos/:id/subtasks
+PATCH /api/todos/subtasks/:id
+DELETE /api/todos/subtasks/:id
+PUT /api/todos/:id/subtasks/order
 ```
 
 `GET /api/todos` supports `status`, `area`, `priorityLane`, `categoryId`, `from`, and `to` query filters.
 
+Every todo answer carries `subtasks` (ordered by `position`). `PATCH` only changes the fields that are sent, `null` clears one.
+
+**Repeating todos.** `recurrenceType` (`DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, `CUSTOM_INTERVAL` with `recurrenceInterval` in days), `recurrenceWeekdays` (1 = Monday to 7 = Sunday, only for `WEEKLY`, empty means every 7 days) and `recurrenceUntil` turn a todo into a series. A repeating todo needs `startAt` (400 otherwise). Only the open occurrence exists, editing it edits the series, `seriesId` is the id of the first one. Calendar steps run in `APP_TIME_ZONE` (default `Europe/Berlin`), so a 10:00 todo stays at 10:00 across a daylight saving change, and a monthly todo on the 31st lands on the last day of shorter months and returns to the 31st.
+- `PATCH /api/todos/:id/complete` marks the todo done and creates the next occurrence in the same transaction (first rule date after the scheduled start that is later than now, end and reminder keep their distance, the subtasks are copied unchecked, nothing after `recurrenceUntil`). The answer is the completed todo plus `next` (the new todo, or `null` when the todo does not repeat or the series ended).
+- `PATCH /api/todos/:id/reopen` also deletes the follow-up created from it while that one is still open, so undo works.
+- `PATCH /api/todos/:id/skip` does the same as complete but deletes the current occurrence. Answer `{ success, next }`. 400 for todos that do not repeat.
+- `DELETE /api/todos/:id?series=true` ends the series: the open occurrence is deleted, done ones stay as history.
+
+**Subtasks.** `POST /api/todos` accepts `subtasks: string[]`. Up to 30 per todo, titles up to 200 characters. `POST /api/todos/:id/subtasks` `{ title }`, `PATCH /api/todos/subtasks/:id` `{ title?, done? }`, `DELETE /api/todos/subtasks/:id`, `PUT /api/todos/:id/subtasks/order` `{ ids }` (every subtask id of the todo, new order, answers the list). All of them are scoped through the todo's owner.
+
 `POST /api/todos` accepts an optional `externalKey` when the app takes over an entry from the device calendar (Samsung Calendar). The key is unique per user, so a second takeover of the same entry returns the existing todo, and the app hides calendar entries whose key already belongs to a todo.
+
+## Birthdays
+
+`GET/POST /api/birthdays`, `PATCH/DELETE /api/birthdays/:id`. A birthday has `name`, `day`, `month`, an optional `year` and `note`, and `leadDays` for the early reminder (`null` = the app's default, `0` = none, up to 30). Every answer carries `giftIdeas` ordered by `position`.
+- Gift ideas: `POST /api/birthdays/:id/gifts` `{ title, note?, url?, priceCents? }` (up to 50 per person, `url` must be http or https), `PATCH /api/birthdays/gifts/:id` (the same fields plus `done`, `null` clears note, url and price, `doneAt` is set with `done`), `DELETE /api/birthdays/gifts/:id`, `DELETE /api/birthdays/:id/gifts?done=true` removes the bought ideas.
+- `POST /api/birthdays/import` `{ entries: [{ name, day, month, year? }] }` takes 1 to 200 people at once, for example from the phone's contacts. A person that exists already (same name ignoring case, day and month, also within the list) is skipped. Answer `{ created, skipped, invalid }`, `invalid` counts dates that do not exist (30 February).
+- All of it is scoped through the owner of the birthday.
 
 ## Dashboard
 
@@ -118,9 +140,20 @@ PATCH /api/household/:id/complete
 GET /api/household/:id/completions?limit=20&cursor=
 ```
 
-Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, and `CUSTOM_INTERVAL` recurrence. Completing a task sets `lastCompletedAt` and `lastCompletedById`, calculates the next `nextDueAt` and adds a history entry. `GET /api/household/:id/completions` returns the history newest first as `{ id, completedAt, user: { id, displayName } | null }[]`; for the next page send the id of the last entry as `cursor`.
+Household tasks support `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`, and `CUSTOM_INTERVAL` recurrence (shared rules in `src/common/recurrence.ts`). Completing a task sets `lastCompletedAt` and `lastCompletedById`, calculates the next `nextDueAt` and adds a history entry. `GET /api/household/:id/completions` returns the history newest first as `{ id, completedAt, user: { id, displayName } | null }[]`; for the next page send the id of the last entry as `cursor`.
 
 Every task response has `householdId`, `shared`, `assignee` (`{ id, displayName }` or null for both), `rotate` and `lastCompletedBy`. See "Geteilter Haushalt" below for sharing, assignment and rotation.
+
+## Watchlist
+
+Movies, series and anime with seasons and episodes (`/api/watchlist`, entries, `seasons/:id`, `episodes/:id`, `genres`, `import`, `:id/cover`). `GET /api/watchlist/lookup?q=` searches IMDb (movies), TVMaze (series) and AniList (anime) without a key, `lookup/details` adds genres and the release date of a picked movie.
+
+**Sync.** An entry keeps the id of the picked result in `externalId` (`TVMAZE:44933`, `ANILIST:21`, `IMDB:tt0111161`, accepted by `POST /api/watchlist`). The id must fit the media type (series TVMaze, anime AniList, movie IMDb), 400 otherwise.
+- `POST /api/watchlist/:id/link` `{ externalId }` sets or changes the id of an older entry and syncs at once.
+- `POST /api/watchlist/:id/sync` syncs now (a second call within a minute answers the entry without asking the source). 400 without a link, 502 when the source is down. Both answer the entry with seasons and episodes.
+- Series: TVMaze `/shows/:id/episodes` (season, number, title, air time). Anime: AniList upcoming episodes with air time plus the aired ones without a date (none for long runners above 200 episodes), always season 1. Movies: the release date while it is unknown or still ahead.
+- Merge rules: episodes are matched by season and number. New ones are created with `synced: true`, only `synced` episodes get title and date updated, manual episodes are never touched, `watched` is never changed and nothing is deleted. `totalEpisodes` follows the source, `nextEpisodeAt` and `nextEpisodeLabel` ("Folge 7", "Staffel 2, Folge 7") name the next episode that airs.
+- A timer ticks hourly and syncs every entry with `externalId`, `autoSync` (switch it with `PATCH`) and the status PLANNED, WATCHING or PAUSED that was not synced for 12 hours, one entry every 2.5 seconds (TVMaze allows 20 calls per 10 seconds, AniList 30 per minute). An error is logged per entry and does not stop the round. The timer does not run in the e2e tests.
 
 ## Notes
 

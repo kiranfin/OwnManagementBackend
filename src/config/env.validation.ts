@@ -1,3 +1,7 @@
+import { isValidTimeZone } from "../common/zoned-time";
+
+const DEFAULT_TIME_ZONE = "Europe/Berlin";
+
 type EnvInput = Record<string, string | undefined>;
 
 export type AppEnv = {
@@ -18,6 +22,8 @@ export type AppEnv = {
   DOCKER_HOST?: string;
   /** Public https address of this backend without `/api`. Invite links point to it so chat apps make them clickable. */
   PUBLIC_BASE_URL?: string;
+  /** Time zone for calendar steps of repeating todos and routines (IANA name). Default Europe/Berlin. */
+  APP_TIME_ZONE: string;
 };
 
 export function validateEnv(config: EnvInput): AppEnv {
@@ -56,7 +62,14 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("PUBLIC_BASE_URL must look like https://example.com, without a path");
   }
 
+  const appTimeZone = config.APP_TIME_ZONE?.trim() || DEFAULT_TIME_ZONE;
+
+  if (!isValidTimeZone(appTimeZone)) {
+    throw new Error("APP_TIME_ZONE must be an IANA time zone like Europe/Berlin");
+  }
+
   return {
+    APP_TIME_ZONE: appTimeZone,
     DOCKER_HOST: config.DOCKER_HOST || undefined,
     HETZNER_API_TOKEN: config.HETZNER_API_TOKEN || undefined,
     HETZNER_SERVER_ID: hetznerServerId,

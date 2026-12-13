@@ -2,6 +2,13 @@ import { BadGatewayException, BadRequestException, Injectable, Logger } from "@n
 import { MediaType } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
 import { WatchLookupQueryDto } from "../dto/watch-lookup-query.dto";
+import { searchAniList } from "./anilist.client";
+import { wikidataGenres } from "./lookup-genres";
+import { fetchJson } from "./lookup-http";
+import { LookupGenre, ProviderResult, WatchLookupDetails, WatchLookupResult } from "./lookup.types";
+import { searchTvMaze } from "./tvmaze.client";
+
+export type { WatchLookupDetails, WatchLookupResult, WatchLookupSource } from "./lookup.types";
 
 /**
  * Finds movies, series and anime in public databases so a new watchlist entry can be filled in automatically.
@@ -12,38 +19,10 @@ import { WatchLookupQueryDto } from "../dto/watch-lookup-query.dto";
  * - Anime: AniList (genres, start date, episode count, cover).
  */
 
-export type WatchLookupSource = "ANILIST" | "IMDB" | "TVMAZE";
-
-export type WatchLookupResult = {
-  coverUrl: string | null;
-  genres: string[];
-  /** Unique per source, e.g. "TVMAZE:44933". */
-  id: string;
-  mediaType: MediaType;
-  /** Genres and release date are loaded with GET /watchlist/lookup/details when this result is picked. */
-  needsDetails: boolean;
-  originalTitle: string | null;
-  platform: string | null;
-  /** YYYY-MM-DD, only when the exact day is known. */
-  releaseDate: string | null;
-  source: WatchLookupSource;
-  title: string;
-  totalEpisodes: number | null;
-  year: number | null;
-};
-
-/** A genre as the source names it (English) plus the German name the app shows. */
-type LookupGenre = { de: string; en: string };
-
-type ProviderResult = Omit<WatchLookupResult, "genres"> & { genres: LookupGenre[] };
-
-export type WatchLookupDetails = { genres: string[]; releaseDate: string | null };
-
 type MovieDetails = { genres: LookupGenre[]; releaseDate: string | null };
 
 type CacheEntry<T> = { expiresAt: number; value: T };
 
-const REQUEST_TIMEOUT_MS = 7000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const DETAILS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_ENTRIES = 300;
@@ -51,65 +30,6 @@ const RESULTS_PER_SOURCE = 6;
 const MAX_RESULTS = 15;
 /** Fuzzy matches fill the list up to this many results. */
 const MIN_FUZZY_FILL = 5;
-/** Wikidata asks automated clients for a descriptive user agent. */
-const USER_AGENT = "OwnManagement-Watchlist/1.0";
-
-/** English genre words of all sources mapped to the German names used in the app. */
-const GENRE_DE: Record<string, string> = {
-  action: "Action",
-  adult: "Erwachsene",
-  adventure: "Abenteuer",
-  animated: "Animation",
-  animation: "Animation",
-  anime: "Anime",
-  biographical: "Biografie",
-  biography: "Biografie",
-  children: "Kinder",
-  "children's": "Kinder",
-  comedy: "Komödie",
-  crime: "Krimi",
-  diy: "Heimwerken",
-  documentary: "Dokumentation",
-  drama: "Drama",
-  ecchi: "Ecchi",
-  espionage: "Spionage",
-  family: "Familie",
-  fantasy: "Fantasy",
-  food: "Kochen",
-  heist: "Heist",
-  historical: "Historie",
-  history: "Historie",
-  horror: "Horror",
-  legal: "Justiz",
-  "mahou shoujo": "Mahou Shoujo",
-  martial: "Kampfkunst",
-  mecha: "Mecha",
-  medical: "Medizin",
-  music: "Musik",
-  musical: "Musical",
-  mystery: "Mystery",
-  nature: "Natur",
-  psychological: "Psycho",
-  romance: "Romantik",
-  romantic: "Romantik",
-  satire: "Satire",
-  "sci-fi": "Science-Fiction",
-  "science fiction": "Science-Fiction",
-  "science-fiction": "Science-Fiction",
-  "slice of life": "Slice of Life",
-  sport: "Sport",
-  sports: "Sport",
-  spy: "Spionage",
-  superhero: "Superhelden",
-  supernatural: "Übernatürlich",
-  thriller: "Thriller",
-  travel: "Reisen",
-  war: "Krieg",
-  western: "Western"
-};
-
-/** Anime genres that are never suggested. */
-const HIDDEN_GENRES = new Set(["hentai"]);
 
 @Injectable()
 export class WatchLookupService {
@@ -170,13 +90,21 @@ export class WatchLookupService {
     return { genres: resolved.genres, releaseDate: details.value.releaseDate };
   }
 
+  /** Release date (YYYY-MM-DD) of an IMDb movie, from the details cache or Wikidata. Null when it is unknown. */
+  async releaseDateOfMovie(imdbId: string): Promise<string | null> {
+    const cached = this.detailsCache.get(imdbId);
+    if (cached && cached.expiresAt > Date.now()) return cached.value.releaseDate;
+
+    return (await this.movieDetails([imdbId])).get(imdbId)?.releaseDate ?? null;
+  }
+
   private async cached(type: MediaType, term: string) {
     const key = `${type}:${term.toLowerCase()}`;
     const now = Date.now();
     const hit = this.cache.get(key);
     if (hit && hit.expiresAt > now) return hit.value;
 
-    const value = type === "MOVIE" ? await this.searchMovies(term) : type === "SERIES" ? await this.searchSeries(term) : await this.searchAnime(term);
+    const value = type === "MOVIE" ? await this.searchMovies(term) : type === "SERIES" ? await searchTvMaze(term) : await searchAniList(term);
 
     // A Map keeps insertion order, so the first key is the oldest entry.
     if (this.cache.size >= CACHE_MAX_ENTRIES) this.cache.delete(this.cache.keys().next().value!);
@@ -303,101 +231,6 @@ export class WatchLookupService {
     }
     return result;
   }
-
-  private async searchSeries(term: string): Promise<ProviderResult[]> {
-    type TvMazeResult = Array<{
-      show: {
-        genres?: string[];
-        id: number;
-        image?: { medium?: string; original?: string } | null;
-        name: string;
-        network?: { name?: string } | null;
-        premiered?: string | null;
-        webChannel?: { name?: string } | null;
-      };
-    }>;
-
-    const url = new URL("https://api.tvmaze.com/search/shows");
-    url.searchParams.set("q", term);
-    const data = await fetchJson<TvMazeResult>(url);
-
-    return data.slice(0, RESULTS_PER_SOURCE).map(({ show }) => ({
-      coverUrl: show.image?.original ?? show.image?.medium ?? null,
-      genres: sourceGenres(show.genres),
-      id: `TVMAZE:${show.id}`,
-      mediaType: "SERIES",
-      needsDetails: false,
-      originalTitle: null,
-      platform: show.webChannel?.name ?? show.network?.name ?? null,
-      releaseDate: isIsoDate(show.premiered) ? show.premiered : null,
-      source: "TVMAZE",
-      title: show.name,
-      totalEpisodes: null,
-      year: yearOf(show.premiered)
-    }));
-  }
-
-  private async searchAnime(term: string): Promise<ProviderResult[]> {
-    type AniListDate = { day: number | null; month: number | null; year: number | null };
-    type AniListResponse = {
-      data?: {
-        Page?: {
-          media?: Array<{
-            coverImage?: { extraLarge?: string | null; large?: string | null };
-            episodes: number | null;
-            genres?: string[];
-            id: number;
-            startDate?: AniListDate;
-            title: { english: string | null; native: string | null; romaji: string | null };
-          }>;
-        };
-      };
-      errors?: Array<{ message: string }>;
-    };
-
-    const query = `query ($search: String, $perPage: Int) {
-      Page(perPage: $perPage) {
-        media(search: $search, type: ANIME, isAdult: false, sort: SEARCH_MATCH) {
-          id
-          title { romaji english native }
-          genres
-          episodes
-          startDate { year month day }
-          coverImage { extraLarge large }
-        }
-      }
-    }`;
-
-    const data = await fetchJson<AniListResponse>(new URL("https://graphql.anilist.co"), undefined, {
-      body: JSON.stringify({ query, variables: { perPage: RESULTS_PER_SOURCE, search: term } }),
-      method: "POST"
-    });
-
-    if (data.errors?.length) throw new Error(data.errors[0].message);
-
-    return (data.data?.Page?.media ?? []).map((media): ProviderResult => {
-      const title = media.title.english ?? media.title.romaji ?? media.title.native ?? "";
-      const original = media.title.romaji && media.title.romaji !== title ? media.title.romaji : null;
-      const start = media.startDate;
-      const releaseDate =
-        start?.year && start.month && start.day ? `${start.year}-${pad(start.month)}-${pad(start.day)}` : null;
-
-      return {
-        coverUrl: media.coverImage?.extraLarge ?? media.coverImage?.large ?? null,
-        genres: sourceGenres(media.genres),
-        id: `ANILIST:${media.id}`,
-        mediaType: "ANIME",
-        needsDetails: false,
-        originalTitle: original,
-        platform: null,
-        releaseDate,
-        source: "ANILIST",
-        title,
-        totalEpisodes: media.episodes ?? null,
-        year: start?.year ?? null
-      };
-    }).filter((result) => result.title);
-  }
 }
 
 /**
@@ -434,81 +267,8 @@ function normalize(value: string) {
     .trim();
 }
 
-/** Genres from TVMaze and AniList. Unknown ones are kept with their English name. */
-function sourceGenres(genres: string[] | undefined): LookupGenre[] {
-  const result: LookupGenre[] = [];
-  for (const genre of genres ?? []) {
-    const en = genre.trim();
-    if (!en || HIDDEN_GENRES.has(en.toLowerCase())) continue;
-    const de = GENRE_DE[en.toLowerCase()] ?? en;
-    if (!result.some((entry) => entry.de === de)) result.push({ de, en });
-  }
-  return result;
-}
-
-/**
- * Wikidata names genres like "science fiction film" or "romantic comedy film".
- * Known words are translated, labels that only mean something to film scholars ("epic film") are dropped.
- */
-function wikidataGenres(label: string): LookupGenre[] {
-  const cleaned = label.toLowerCase().replace(/\b(feature )?film\b/g, "").replace(/\s+/g, " ").trim();
-  if (!cleaned) return [];
-
-  const whole = GENRE_DE[cleaned];
-  if (whole) return [{ de: whole, en: capitalize(cleaned) }];
-
-  return cleaned
-    .split(/[\s-]+/)
-    .filter((word) => GENRE_DE[word])
-    .map((word) => ({ de: GENRE_DE[word], en: capitalize(word) }));
-}
-
-function capitalize(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}
-
 /** IMDb images are huge, the "UX600" variant is enough for a cover. */
 function imdbImage(url: string | undefined) {
   if (!url) return null;
   return url.replace(/\._V1_.*\.jpg$/, "._V1_UX600_.jpg");
-}
-
-function isIsoDate(value: string | null | undefined): value is string {
-  return Boolean(value && /^\d{4}-\d{2}-\d{2}$/.test(value));
-}
-
-function yearOf(value: string | null | undefined) {
-  const year = value ? Number(value.slice(0, 4)) : NaN;
-  return Number.isInteger(year) ? year : null;
-}
-
-function pad(value: number) {
-  return String(value).padStart(2, "0");
-}
-
-async function fetchJson<T>(url: URL, headers?: Record<string, string>, init?: { body: string; method: "POST" }): Promise<T> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-  try {
-    const response = await fetch(url, {
-      body: init?.body,
-      headers: {
-        Accept: "application/json",
-        "User-Agent": USER_AGENT,
-        ...(init ? { "Content-Type": "application/json" } : {}),
-        ...headers
-      },
-      method: init?.method ?? "GET",
-      signal: controller.signal
-    });
-
-    if (!response.ok) throw new Error(`${url.host} HTTP ${response.status}`);
-    return (await response.json()) as T;
-  } catch (error) {
-    if (error instanceof Error && error.name === "AbortError") throw new Error(`${url.host} timeout`);
-    throw error;
-  } finally {
-    clearTimeout(timeout);
-  }
 }

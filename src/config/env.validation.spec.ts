@@ -40,6 +40,12 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/api" })).toThrow("PUBLIC_BASE_URL");
   });
 
+  it("defaults APP_TIME_ZONE to Europe/Berlin and rejects an unknown zone", () => {
+    expect(validateEnv(base).APP_TIME_ZONE).toBe("Europe/Berlin");
+    expect(validateEnv({ ...base, APP_TIME_ZONE: "UTC" }).APP_TIME_ZONE).toBe("UTC");
+    expect(() => validateEnv({ ...base, APP_TIME_ZONE: "Mars/Base" })).toThrow("APP_TIME_ZONE");
+  });
+
   it("parses HETZNER_SERVER_ID and rejects non integers", () => {
     expect(validateEnv({ ...base, HETZNER_SERVER_ID: "42" }).HETZNER_SERVER_ID).toBe(42);
     expect(() => validateEnv({ ...base, HETZNER_SERVER_ID: "1.5" })).toThrow("HETZNER_SERVER_ID");

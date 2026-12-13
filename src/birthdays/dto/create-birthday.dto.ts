@@ -1,4 +1,5 @@
 import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from "class-validator";
+import { MAX_LEAD_DAYS } from "../birthday-include";
 
 export class CreateBirthdayDto {
   @IsString()
@@ -25,4 +26,11 @@ export class CreateBirthdayDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  /** Days before the birthday for the early reminder, 0 = none, missing = the app's default. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_LEAD_DAYS)
+  leadDays?: number;
 }

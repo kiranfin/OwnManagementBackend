@@ -62,33 +62,65 @@ model Category {
 }
 
 model Todo {
-  id              String       @id @default(cuid())
-  title           String
-  description     String?
-  status          TodoStatus   @default(OPEN)
-  priorityLane    PriorityLane @default(SIDE)
-  area            Area         @default(PERSONAL)
-  startAt         DateTime?
-  endAt           DateTime?
-  reminderAt      DateTime?
+  id                  String          @id @default(cuid())
+  title               String
+  description         String?
+  status              TodoStatus      @default(OPEN)
+  priorityLane        PriorityLane    @default(SIDE)
+  area                Area            @default(PERSONAL)
+  startAt             DateTime?
+  endAt               DateTime?
+  reminderAt          DateTime?
   /// false = no notification at all for this todo (neither at the start nor at reminderAt).
-  reminderEnabled Boolean      @default(true)
-  calendarEnabled Boolean      @default(false)
-  categoryId      String?
-  userId          String
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-  completedAt     DateTime?
+  reminderEnabled     Boolean         @default(true)
+  calendarEnabled     Boolean         @default(false)
+  categoryId          String?
+  userId              String
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  completedAt         DateTime?
   /// Key of the device calendar event (Samsung Calendar) this todo was taken over from.
-  externalKey     String?
+  externalKey         String?
+  /// Repeat rule. Only one occurrence of a series is open at a time, completing it creates the next one.
+  recurrenceType      RecurrenceType?
+  /// Days for CUSTOM_INTERVAL.
+  recurrenceInterval  Int?
+  /// Weekdays (1 = Monday to 7 = Sunday) of a WEEKLY rule, empty = every 7 days.
+  recurrenceWeekdays  Int[]
+  /// Day of the month that monthly and yearly steps return to after a short month.
+  recurrenceAnchorDay Int?
+  /// No occurrence after this instant.
+  recurrenceUntil     DateTime?
+  /// Id of the first todo of the series.
+  seriesId            String?
+  /// The occurrence this one was created from, so reopening it can take the follow-up away again.
+  previousTodoId      String?         @unique
 
-  category Category? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category     Category?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  previousTodo Todo?         @relation("TodoFollowUp", fields: [previousTodoId], references: [id], onDelete: SetNull)
+  nextTodo     Todo?         @relation("TodoFollowUp")
+  subtasks     TodoSubtask[]
 
   @@unique([userId, externalKey])
+  @@index([seriesId])
   @@index([userId, status])
   @@index([userId, startAt])
   @@index([categoryId])
+}
+
+model TodoSubtask {
+  id        String   @id @default(cuid())
+  todoId    String
+  title     String
+  done      Boolean  @default(false)
+  position  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  todo Todo @relation(fields: [todoId], references: [id], onDelete: Cascade)
+
+  @@index([todoId, position])
 }
 
 model HouseholdTask {
@@ -421,13 +453,35 @@ model Birthday {
   month     Int
   year      Int?
   note      String?
+  /// Days before the birthday for the early reminder. null = the app's default, 0 = no early reminder.
+  leadDays  Int?
   userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  giftIdeas GiftIdea[]
 
   @@index([userId, month, day])
+}
+
+model GiftIdea {
+  id         String    @id @default(cuid())
+  birthdayId String
+  title      String
+  note       String?
+  url        String?
+  priceCents Int?
+  /// true = bought.
+  done       Boolean   @default(false)
+  doneAt     DateTime?
+  position   Int
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  birthday Birthday @relation(fields: [birthdayId], references: [id], onDelete: Cascade)
+
+  @@index([birthdayId, position])
 }
 
 model ShoppingList {
@@ -475,22 +529,30 @@ model ShoppingItem {
 }
 
 model WatchItem {
-  id            String      @id @default(cuid())
-  title         String
-  mediaType     MediaType
-  status        WatchStatus @default(PLANNED)
-  releaseDate   DateTime?
-  platform      String?
-  progress      Int?
-  totalEpisodes Int?
-  rating        Int?
-  notes         String?
-  genres        String[]    @default([])
+  id               String      @id @default(cuid())
+  title            String
+  mediaType        MediaType
+  status           WatchStatus @default(PLANNED)
+  releaseDate      DateTime?
+  platform         String?
+  progress         Int?
+  totalEpisodes    Int?
+  rating           Int?
+  notes            String?
+  genres           String[]    @default([])
   /// Link to a cover image, or the relative path of an uploaded one (GET /watchlist/:id/cover).
-  coverUrl      String?
-  userId        String
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
+  coverUrl         String?
+  /// Id of the lookup result this entry was picked from, e.g. "TVMAZE:44933", "ANILIST:21", "IMDB:tt0111161".
+  externalId       String?
+  /// false = the periodic sync skips this entry (a manual "sync now" still works).
+  autoSync         Boolean     @default(true)
+  syncedAt         DateTime?
+  /// Air time and label ("Folge 7") of the next episode known to the source.
+  nextEpisodeAt    DateTime?
+  nextEpisodeLabel String?
+  userId           String
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
 
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   seasons WatchSeason[]
@@ -499,6 +561,7 @@ model WatchItem {
   @@index([userId, status])
   @@index([userId, mediaType])
   @@index([userId, releaseDate])
+  @@index([autoSync, status])
 }
 
 /// Uploaded cover image of an entry, kept in the database so no extra file storage is needed.
@@ -547,6 +610,8 @@ model WatchEpisode {
   releaseDate   DateTime?
   watched       Boolean   @default(false)
   watchedAt     DateTime?
+  /// true = title and date come from the source and the sync may update them. Manual episodes are never touched.
+  synced        Boolean   @default(false)
   seasonId      String
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
@@ -616,6 +681,7 @@ enum RecurrenceType {
   DAILY
   WEEKLY
   MONTHLY
+  YEARLY
   CUSTOM_INTERVAL
 }
 
