@@ -1,5 +1,5 @@
 import { localPort, listeningPorts } from "./proc-net";
-import { HealthCheckResult, ServiceExpect } from "./server.types";
+import { HealthCheckResult, ServiceExpect } from "./types";
 
 /** Above this a successful check counts as "Langsam". */
 export const SLOW_MS = 1500;

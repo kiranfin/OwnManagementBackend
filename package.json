@@ -1,12 +1,13 @@
 {
   "name": "@own-management/backend",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "private": true,
   "scripts": {
     "start": "nest start",
     "start:dev": "nest start --watch",
-    "build": "nest build",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json",
+    "build": "nest build && npm run agent:build",
+    "agent:build": "node -e \"require('fs').rmSync('agent/dist',{recursive:true,force:true})\" && tsc -p agent/tsconfig.build.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/tsconfig.json && tsc --noEmit -p agent/tsconfig.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
@@ -54,9 +55,29 @@
     "deepmerge-ts": "^8.0.2"
   },
   "jest": {
-    "preset": "ts-jest",
-    "testEnvironment": "node",
-    "rootDir": "src",
-    "testRegex": ".*\\.spec\\.ts$"
+    "projects": [
+      {
+        "displayName": "backend",
+        "preset": "ts-jest",
+        "testEnvironment": "node",
+        "rootDir": "src",
+        "testRegex": ".*\\.spec\\.ts$"
+      },
+      {
+        "displayName": "agent",
+        "preset": "ts-jest",
+        "testEnvironment": "node",
+        "rootDir": "agent",
+        "testRegex": ".*\\.spec\\.ts$",
+        "transform": {
+          "^.+\\.ts$": [
+            "ts-jest",
+            {
+              "tsconfig": "<rootDir>/tsconfig.json"
+            }
+          ]
+        }
+      }
+    ]
   }
 }

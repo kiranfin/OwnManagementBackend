@@ -1,0 +1,41 @@
+import { readFileSync } from "node:fs";
+
+const DEFAULT_ENV_FILE = "/etc/om-agent/agent.env";
+
+export type AgentSettings = {
+  /** Address of the backend without a path, for example https://api.example.com. */
+  url: string;
+  token: string;
+  /** Optional Docker socket path or http:// address of a socket proxy, for container discovery. */
+  dockerHost: string | undefined;
+};
+
+/** `KEY=value` lines, `#` starts a comment, values may be wrapped in quotes. */
+export function parseEnvFile(text: string): Record<string, string> {
+  const values: Record<string, string> = {};
+
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match || line.trim().startsWith("#")) continue;
+    values[match[1]] = match[2].replace(/^(["'])(.*)\1$/, "$2");
+  }
+
+  return values;
+}
+
+/** Reads the settings the installer wrote. Throws with a message that says what to fix. */
+export function loadSettings(path = process.env.OM_AGENT_ENV ?? DEFAULT_ENV_FILE): AgentSettings {
+  let values: Record<string, string>;
+
+  try {
+    values = parseEnvFile(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`Cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  const url = values.OM_URL?.replace(/\/+$/, "");
+  if (!url || !/^https?:\/\/[^\s/]+$/i.test(url)) throw new Error(`OM_URL in ${path} must look like https://example.com`);
+  if (!values.OM_TOKEN) throw new Error(`OM_TOKEN is missing in ${path}`);
+
+  return { dockerHost: values.DOCKER_HOST || undefined, token: values.OM_TOKEN, url };
+}

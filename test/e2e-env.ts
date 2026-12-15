@@ -12,11 +12,9 @@ if (!new URL(E2E_DATABASE_URL).pathname.includes("e2e")) {
 
 Object.assign(process.env, {
   DATABASE_URL: E2E_DATABASE_URL,
-  DOCKER_HOST: "",
-  HETZNER_API_TOKEN: "",
   JWT_ACCESS_SECRET: "e2e-access-secret",
   JWT_REFRESH_SECRET: "e2e-refresh-secret",
   NODE_ENV: "test",
   OWNER_EMAILS: "owner@e2e.test",
-  PUBLIC_BASE_URL: ""
+  PUBLIC_BASE_URL: "https://om.e2e.test"
 });

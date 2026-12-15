@@ -1,6 +1,8 @@
 import { isValidTimeZone } from "../common/zoned-time";
 
 const DEFAULT_TIME_ZONE = "Europe/Berlin";
+/** The host port in docker-compose.prod.yml. */
+const DEFAULT_API_PORT = 4002;
 
 type EnvInput = Record<string, string | undefined>;
 
@@ -14,12 +16,8 @@ export type AppEnv = {
   PORT: number;
   /** Server module: lower case emails that may open it. Empty means nobody, the module stays hidden. */
   OWNER_EMAILS: string[];
-  /** Server module: read-only Hetzner Cloud token. Without it only the backend checks work. */
-  HETZNER_API_TOKEN?: string;
-  /** Server module: Hetzner server id. Optional, without it the first server of the project is used. */
-  HETZNER_SERVER_ID?: number;
-  /** Server module: Docker socket for discovery (unix socket path or http://host:port of a socket proxy). */
-  DOCKER_HOST?: string;
+  /** Server module: port the Docker host publishes this backend on. The agent on that host checks the backend there. */
+  API_PORT: number;
   /** Public https address of this backend without `/api`. Invite links point to it so chat apps make them clickable. */
   PUBLIC_BASE_URL?: string;
   /** Time zone for calendar steps of repeating todos and routines (IANA name). Default Europe/Berlin. */
@@ -50,10 +48,10 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("PORT must be a positive integer");
   }
 
-  const hetznerServerId = config.HETZNER_SERVER_ID ? Number(config.HETZNER_SERVER_ID) : undefined;
+  const apiPort = Number(config.API_PORT || DEFAULT_API_PORT);
 
-  if (hetznerServerId !== undefined && (!Number.isInteger(hetznerServerId) || hetznerServerId <= 0)) {
-    throw new Error("HETZNER_SERVER_ID must be a positive integer");
+  if (!Number.isInteger(apiPort) || apiPort <= 0) {
+    throw new Error("API_PORT must be a positive integer");
   }
 
   const publicBaseUrl = config.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || undefined;
@@ -70,9 +68,7 @@ export function validateEnv(config: EnvInput): AppEnv {
 
   return {
     APP_TIME_ZONE: appTimeZone,
-    DOCKER_HOST: config.DOCKER_HOST || undefined,
-    HETZNER_API_TOKEN: config.HETZNER_API_TOKEN || undefined,
-    HETZNER_SERVER_ID: hetznerServerId,
+    API_PORT: apiPort,
     OWNER_EMAILS: (config.OWNER_EMAILS ?? "")
       .split(",")
       .map((email) => email.trim().toLowerCase())

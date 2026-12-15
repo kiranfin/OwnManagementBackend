@@ -1,0 +1,134 @@
+import { ConfigService } from "@nestjs/config";
+import { PrismaService } from "../prisma/prisma.service";
+import { AgentBundleService } from "./agent-bundle.service";
+import { AgentCommandsService } from "./agent-commands.service";
+import { AgentIngestService } from "./agent-ingest.service";
+import { AgentReportDto, CheckReportDto } from "./dto/agent.dto";
+import { ServerLiveStore } from "./server-live.store";
+
+const server = { id: "s1", name: "Home" };
+
+function build(options: { trafficMonth?: string | null; knownServiceIds?: string[] } = {}) {
+  const prisma = {
+    $transaction: jest.fn((operations: unknown[]) => Promise.resolve(operations)),
+    monitoredService: {
+      findMany: jest.fn(({ select }: { select: Record<string, boolean> }) =>
+        Promise.resolve(select.healthUrl ? [] : (options.knownServiceIds ?? []).map((id) => ({ id })))
+      )
+    },
+    server: {
+      findUnique: jest.fn(() => Promise.resolve({ trafficMonth: options.trafficMonth ?? null })),
+      update: jest.fn((args: unknown) => args)
+    },
+    serverSample: { upsert: jest.fn((args: unknown) => args) },
+    serviceCheck: { createMany: jest.fn((args: unknown) => args) },
+    serviceUptimeDay: { upsert: jest.fn((args: unknown) => args) }
+  };
+  const commands = { complete: jest.fn() };
+  const bundle = { latestVersion: () => "1.0.0" };
+  const config = { getOrThrow: () => "UTC" };
+  const store = new ServerLiveStore();
+  const service = new AgentIngestService(
+    bundle as unknown as AgentBundleService,
+    commands as unknown as AgentCommandsService,
+    config as unknown as ConfigService,
+    prisma as unknown as PrismaService,
+    store
+  );
+
+  return { commands, prisma, service, store };
+}
+
+const info = { cpuCount: 2, hostname: "home" };
+const report = (overrides: Partial<AgentReportDto> = {}): AgentReportDto => ({ checks: [], info, stats: {}, version: "1.0.0", ...overrides });
+
+function check(serviceId: string, checkedAt: Date, overrides: Partial<CheckReportDto> = {}): CheckReportDto {
+  return { checkedAt: checkedAt.toISOString(), ok: true, serviceId, slow: false, ...overrides };
+}
+
+describe("AgentIngestService", () => {
+  beforeEach(() => jest.useFakeTimers().setSystemTime(new Date("2026-12-16T12:00:10Z")));
+  afterEach(() => jest.useRealTimers());
+
+  it("keeps the live values and writes one sample per minute, averaged over its reports", async () => {
+    const { prisma, service, store } = build();
+
+    await service.handleReport(server, report({ stats: { cpu: 10, memory: { availableBytes: 50, totalBytes: 100 } } }));
+    jest.setSystemTime(new Date("2026-12-16T12:00:25Z"));
+    await service.handleReport(server, report({ stats: { cpu: 30 } }));
+
+    expect(store.getLive("s1")).toMatchObject({ cpu: 30, memTotal: null });
+    const lastSample = prisma.serverSample.upsert.mock.calls.at(-1)?.[0] as { where: unknown; update: { cpu: number; memUsed: number } };
+    expect(lastSample.where).toEqual({ serverId_at: { at: new Date("2026-12-16T12:00:00Z"), serverId: "s1" } });
+    expect(lastSample.update).toMatchObject({ cpu: 20, memUsed: 50 });
+  });
+
+  it("turns counters into rates and traffic, and skips the interval after a reboot", async () => {
+    const { prisma, service, store } = build({ trafficMonth: "2026-12" });
+
+    await service.handleReport(server, report({ stats: { net: { rxBytes: 1000, txBytes: 100 } } }));
+    jest.setSystemTime(new Date("2026-12-16T12:00:20Z"));
+    await service.handleReport(server, report({ stats: { net: { rxBytes: 3000, txBytes: 300 } } }));
+
+    expect(store.getLive("s1")).toMatchObject({ netIn: 200, netOut: 20 });
+    expect(prisma.server.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ trafficInBytes: { increment: BigInt(2000) }, trafficOutBytes: { increment: BigInt(200) } }) })
+    );
+
+    jest.setSystemTime(new Date("2026-12-16T12:00:35Z"));
+    await service.handleReport(server, report({ stats: { net: { rxBytes: 50, txBytes: 10 } } }));
+
+    expect(store.getLive("s1")).toMatchObject({ netIn: null, netOut: null });
+    expect(prisma.server.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ trafficInBytes: { increment: BigInt(0) } }) })
+    );
+  });
+
+  it("restarts the traffic counters when a new month began", async () => {
+    const { prisma, service } = build({ trafficMonth: "2026-11" });
+
+    await service.handleReport(server, report({ stats: { net: { rxBytes: 1000, txBytes: 100 } } }));
+
+    expect(prisma.server.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ trafficInBytes: BigInt(0), trafficMonth: "2026-12", trafficOutBytes: BigInt(0) }) })
+    );
+  });
+
+  it("stores checks of its own services only, and counts them into the day totals", async () => {
+    const { prisma, service } = build({ knownServiceIds: ["mine"] });
+    const now = new Date();
+
+    await service.handleReport(
+      server,
+      report({ checks: [check("mine", now), check("mine", now, { ok: false, reason: "refused" }), check("foreign", now)] })
+    );
+
+    const created = prisma.serviceCheck.createMany.mock.calls[0][0] as { data: { serviceId: string }[] };
+    expect(created.data.map((row) => row.serviceId)).toEqual(["mine", "mine"]);
+    expect(prisma.serviceUptimeDay.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.serviceUptimeDay.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ create: expect.objectContaining({ checks: 2, okChecks: 1, serviceId: "mine" }) })
+    );
+  });
+
+  it("drops checks that are too old or from the future", async () => {
+    const { prisma, service } = build({ knownServiceIds: ["mine"] });
+
+    await service.handleReport(
+      server,
+      report({ checks: [check("mine", new Date(Date.now() - 2 * 60 * 60 * 1000)), check("mine", new Date(Date.now() + 10 * 60 * 1000))] })
+    );
+
+    expect(prisma.serviceCheck.createMany).not.toHaveBeenCalled();
+  });
+
+  it("hands command answers to the queue and stores the scan with server prefixed keys", async () => {
+    const { commands, service, store } = build();
+    const scan = { key: "port:4100", name: "tt", port: 4100, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" as const };
+
+    await service.handleReport(server, report({ discovered: [scan], results: [{ commandId: "c1", result: { ok: true, slow: false } }] }));
+
+    expect(commands.complete).toHaveBeenCalledWith("s1", "c1", { ok: true, slow: false });
+    expect(store.getScan("s1")?.[0]).toMatchObject({ key: "s1:port:4100", name: "tt", port: 4100 });
+  });
+});

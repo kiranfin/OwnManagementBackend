@@ -46,8 +46,9 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...base, APP_TIME_ZONE: "Mars/Base" })).toThrow("APP_TIME_ZONE");
   });
 
-  it("parses HETZNER_SERVER_ID and rejects non integers", () => {
-    expect(validateEnv({ ...base, HETZNER_SERVER_ID: "42" }).HETZNER_SERVER_ID).toBe(42);
-    expect(() => validateEnv({ ...base, HETZNER_SERVER_ID: "1.5" })).toThrow("HETZNER_SERVER_ID");
+  it("defaults API_PORT to the published port of docker-compose.prod.yml and rejects non integers", () => {
+    expect(validateEnv(base).API_PORT).toBe(4002);
+    expect(validateEnv({ ...base, API_PORT: "4100" }).API_PORT).toBe(4100);
+    expect(() => validateEnv({ ...base, API_PORT: "1.5" })).toThrow("API_PORT");
   });
 });

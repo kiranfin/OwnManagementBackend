@@ -1,59 +1,33 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { MonitoredService, ServiceCheck } from "@prisma/client";
+import { MonitoredService } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { DiscoveryService } from "./discovery.service";
+import { AgentCommandsService } from "./agent-commands.service";
+import { AgentIngestService } from "./agent-ingest.service";
+import { agentStateOf } from "./agent-state";
 import { CreateServiceDto, TestServiceDto, UpdateServiceDto } from "./dto/server.dto";
-import { runHealthCheck } from "./health-check";
-import { listeningPorts } from "./proc-net";
-import { HealthCheckResult, ServiceExpect, ServiceReason, ServiceSource, ServiceStatus } from "./server.types";
+import { HealthResultDto } from "./dto/agent.dto";
+import { failingSince, reasonOf, statusOf } from "./service-status";
+import { ServiceView, loadRecentChecks, loadUptime } from "./service-views";
+import { HealthCheckResult, ServiceExpect, ServiceSource } from "./server.types";
 
-const CHECK_INTERVAL_MS = 60 * 1000;
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-const KEEP_CHECKS_MS = 7 * 24 * 60 * 60 * 1000;
-/** Recent checks sent to the app: 30 for the strip in the list, 40 for the chart in the detail sheet. */
-const RECENT_CHECKS = 40;
-/** A service counts as offline only after this many failed checks in a row, so one hiccup does not flip it. */
-const FAILS_FOR_OFFLINE = 2;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KEEP_CHECKS_MS = 7 * DAY_MS;
+const KEEP_SAMPLES_MS = 7 * DAY_MS;
+const KEEP_UPTIME_DAYS_MS = 35 * DAY_MS;
+const DEFAULT_API_PORT = 4002;
 
-export type ServiceView = {
-  id: string;
-  name: string;
-  healthUrl: string;
-  expect: ServiceExpect;
-  timeoutMs: number;
-  enabled: boolean;
-  source: ServiceSource;
-  status: ServiceStatus;
-  reason: ServiceReason | null;
-  lastCheck: {
-    checkedAt: string;
-    ok: boolean;
-    statusCode: number | null;
-    latencyMs: number | null;
-    error: string | null;
-    processRunning: boolean | null;
-  } | null;
-  lastOkAt: string | null;
-  /** Start of the current outage, null while online. */
-  failingSince: string | null;
-  uptime24h: number | null;
-  uptime7d: number | null;
-  avgLatency24h: number | null;
-  /** Oldest first. */
-  recent: { checkedAt: string; state: "ok" | "slow" | "fail"; latencyMs: number | null }[];
-};
-
+/** The backends the owner watches. Their checks run on the agent of the server they belong to. */
 @Injectable()
 export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitoredServicesService.name);
-  private checkTimer: NodeJS.Timeout | null = null;
   private pruneTimer: NodeJS.Timeout | null = null;
-  private running = false;
 
   constructor(
+    private readonly commands: AgentCommandsService,
     private readonly config: ConfigService,
-    private readonly discovery: DiscoveryService,
+    private readonly ingest: AgentIngestService,
     private readonly prisma: PrismaService
   ) {}
 
@@ -65,17 +39,11 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Server module not ready (migration applied?): ${error instanceof Error ? error.message : String(error)}`);
     }
 
-    this.checkTimer = setInterval(() => void this.checkAll(), CHECK_INTERVAL_MS);
     this.pruneTimer = setInterval(() => void this.prune(), PRUNE_INTERVAL_MS);
-    this.checkTimer.unref();
     this.pruneTimer.unref();
-
-    // First round shortly after start, when this backend itself already listens.
-    setTimeout(() => void this.checkAll(), 5000).unref();
   }
 
   onModuleDestroy() {
-    if (this.checkTimer) clearInterval(this.checkTimer);
     if (this.pruneTimer) clearInterval(this.pruneTimer);
   }
 
@@ -90,39 +58,43 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   }
 
   async create(dto: CreateServiceDto) {
+    await this.requireServer(dto.serverId);
+
     const last = await this.prisma.monitoredService.findFirst({ orderBy: { sortOrder: "desc" } });
     const service = await this.prisma.monitoredService.create({
       data: {
         expect: dto.expect ?? "2xx",
         healthUrl: dto.healthUrl,
         name: dto.name.trim(),
+        serverId: dto.serverId,
         sortOrder: (last?.sortOrder ?? 0) + 1,
         source: dto.source ?? "manual",
         timeoutMs: dto.timeoutMs ?? 5000
       }
     });
 
-    this.discovery.invalidate();
-    await this.checkOne(service);
+    await this.checkWhenAgentIsThere(service);
     return this.get(service.id);
   }
 
   async update(id: string, dto: UpdateServiceDto) {
     await this.ensureExists(id);
+    if (dto.serverId) await this.requireServer(dto.serverId);
+
     const service = await this.prisma.monitoredService.update({
       data: {
         enabled: dto.enabled,
         expect: dto.expect,
         healthUrl: dto.healthUrl,
         name: dto.name?.trim(),
+        serverId: dto.serverId,
         timeoutMs: dto.timeoutMs
       },
       where: { id }
     });
 
-    this.discovery.invalidate();
-    if (service.enabled && (dto.healthUrl || dto.expect || dto.timeoutMs || dto.enabled)) {
-      await this.checkOne(service);
+    if (service.enabled && (dto.healthUrl || dto.expect || dto.timeoutMs || dto.enabled || dto.serverId)) {
+      await this.checkWhenAgentIsThere(service);
     }
     return this.get(id);
   }
@@ -135,76 +107,110 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     }
 
     await this.prisma.monitoredService.delete({ where: { id } });
-    this.discovery.invalidate();
     return { success: true as const };
   }
 
+  /** Asks the agent to check now and waits for it (504 when the agent does not answer). */
   async checkNow(id: string) {
-    await this.checkOne(await this.ensureExists(id));
+    await this.runCheck(await this.ensureExists(id));
     return this.get(id);
   }
 
-  /** Runs a check for the add sheet without saving anything. */
-  test(dto: TestServiceDto): Promise<HealthCheckResult> {
-    return runHealthCheck({ expect: dto.expect ?? "2xx", healthUrl: dto.healthUrl, timeoutMs: dto.timeoutMs ?? 5000 });
+  /** Runs a check on the agent of `dto.serverId` for the add sheet, without saving anything. */
+  async test(dto: TestServiceDto): Promise<HealthCheckResult> {
+    const server = await this.requireServer(dto.serverId);
+    const result = await this.commands.request(server, {
+      expect: dto.expect ?? "2xx",
+      healthUrl: dto.healthUrl,
+      timeoutMs: dto.timeoutMs ?? 5000,
+      type: "test"
+    });
+
+    return this.completeResult(server.name, result);
   }
 
-  async knownUrls() {
-    return (await this.prisma.monitoredService.findMany({ select: { healthUrl: true } })).map((service) => service.healthUrl);
+  /** Ports of the local URLs of one server, so the scan does not offer what is monitored already. */
+  async knownUrls(serverId: string) {
+    return (await this.prisma.monitoredService.findMany({ select: { healthUrl: true }, where: { serverId } })).map((service) => service.healthUrl);
   }
 
-  private async checkAll() {
-    if (this.running) return;
-    this.running = true;
+  private async runCheck(service: MonitoredService) {
+    const server = await this.requireServer(service.serverId);
+    const result = this.completeResult(
+      server.name,
+      await this.commands.request(server, {
+        expect: service.expect as ServiceExpect,
+        healthUrl: service.healthUrl,
+        serviceId: service.id,
+        timeoutMs: service.timeoutMs,
+        type: "check"
+      })
+    );
+
+    await this.ingest.recordChecks(server.id, [{ ...result, checkedAt: new Date().toISOString(), serviceId: service.id }]);
+  }
+
+  /** A fresh entry should not stay grey for a minute, but a missing agent must not block saving it. */
+  private async checkWhenAgentIsThere(service: MonitoredService) {
+    const server = await this.prisma.server.findUnique({ select: { lastSeenAt: true }, where: { id: service.serverId } });
+    if (agentStateOf(server?.lastSeenAt ?? null) !== "online") return;
 
     try {
-      const services = await this.prisma.monitoredService.findMany({ where: { enabled: true } });
-      const ports = await listeningPorts();
-      await Promise.all(services.map((service) => this.checkOne(service, ports)));
+      await this.runCheck(service);
     } catch (error) {
-      this.logger.warn(`Health checks failed: ${error instanceof Error ? error.message : String(error)}`);
-    } finally {
-      this.running = false;
+      this.logger.warn(`First check of ${service.name} failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  private async checkOne(service: MonitoredService, ports?: Set<number> | null) {
-    const result = await runHealthCheck(
-      { expect: service.expect as ServiceExpect, healthUrl: service.healthUrl, timeoutMs: service.timeoutMs },
-      ports
-    );
+  private completeResult(serverName: string, result: HealthResultDto | null): HealthCheckResult {
+    if (!result) throw new BadGatewayException(`Der Agent auf ${serverName} hat keine Prüfung geliefert`);
 
-    await this.prisma.serviceCheck.create({
-      data: {
-        error: result.error?.slice(0, 300),
-        latencyMs: result.latencyMs,
-        ok: result.ok,
-        processRunning: result.processRunning,
-        reason: result.reason,
-        serviceId: service.id,
-        slow: result.slow,
-        statusCode: result.statusCode
-      }
-    });
+    return {
+      bodyPreview: result.bodyPreview ?? null,
+      error: result.error ?? null,
+      latencyMs: result.latencyMs ?? null,
+      ok: result.ok,
+      processRunning: result.processRunning ?? null,
+      reason: result.reason ?? null,
+      slow: result.slow,
+      statusCode: result.statusCode ?? null
+    };
   }
 
   private async prune() {
+    const now = Date.now();
+
     try {
-      await this.prisma.serviceCheck.deleteMany({ where: { checkedAt: { lt: new Date(Date.now() - KEEP_CHECKS_MS) } } });
+      await this.prisma.$transaction([
+        this.prisma.serviceCheck.deleteMany({ where: { checkedAt: { lt: new Date(now - KEEP_CHECKS_MS) } } }),
+        this.prisma.serverSample.deleteMany({ where: { at: { lt: new Date(now - KEEP_SAMPLES_MS) } } }),
+        this.prisma.serviceUptimeDay.deleteMany({ where: { day: { lt: new Date(now - KEEP_UPTIME_DAYS_MS) } } })
+      ]);
     } catch (error) {
-      this.logger.warn(`Pruning checks failed: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(`Pruning server history failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
-  /** The OwnManagement backend monitors itself from the first start on. */
+  /**
+   * The OwnManagement backend monitors itself from the first start on, through the agent on its own machine. That
+   * agent runs on the host, so it reaches the backend on the published port (API_PORT), not the container's port.
+   */
   private async ensureSelf() {
-    const existing = await this.prisma.monitoredService.findFirst({ where: { source: "self" } });
-    if (existing) return;
+    if (await this.prisma.monitoredService.findFirst({ where: { source: "self" } })) return;
 
-    const port = this.config.get<number>("PORT", 3000);
+    const first = await this.prisma.server.findFirst({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
+    if (!first) return;
+
+    const port = this.config.get<number>("API_PORT", DEFAULT_API_PORT);
     await this.prisma.monitoredService.create({
-      data: { healthUrl: `http://127.0.0.1:${port}/api/health`, name: "OwnManagement", sortOrder: 0, source: "self" }
+      data: { healthUrl: `http://127.0.0.1:${port}/api/health`, name: "OwnManagement", serverId: first.id, sortOrder: 0, source: "self" }
     });
+  }
+
+  private async requireServer(id: string) {
+    const server = await this.prisma.server.findUnique({ select: { id: true, name: true }, where: { id } });
+    if (!server) throw new NotFoundException("Server nicht gefunden");
+    return server;
   }
 
   private async ensureExists(id: string) {
@@ -217,41 +223,22 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     if (!services.length) return [];
 
     const ids = services.map((service) => service.id);
-    const now = Date.now();
-    const [day, week, recentRows, lastOkRows] = await Promise.all([
-      this.prisma.serviceCheck.groupBy({
-        _avg: { latencyMs: true },
-        _count: { _all: true },
-        by: ["serviceId", "ok"],
-        where: { checkedAt: { gte: new Date(now - 24 * 60 * 60 * 1000) }, serviceId: { in: ids } }
-      }),
-      this.prisma.serviceCheck.groupBy({
-        _count: { _all: true },
-        by: ["serviceId", "ok"],
-        where: { checkedAt: { gte: new Date(now - KEEP_CHECKS_MS) }, serviceId: { in: ids } }
-      }),
-      Promise.all(
-        ids.map((serviceId) =>
-          this.prisma.serviceCheck.findMany({ orderBy: { checkedAt: "desc" }, take: RECENT_CHECKS, where: { serviceId } })
-        )
-      ),
-      this.prisma.serviceCheck.groupBy({ _max: { checkedAt: true }, by: ["serviceId"], where: { ok: true, serviceId: { in: ids } } })
+    const serverIds = [...new Set(services.map((service) => service.serverId))];
+    const [uptime, recentRows, servers] = await Promise.all([
+      loadUptime(this.prisma, ids),
+      loadRecentChecks(this.prisma, ids),
+      this.prisma.server.findMany({ select: { id: true, lastSeenAt: true }, where: { id: { in: serverIds } } })
     ]);
-
-    const uptime = (rows: { serviceId: string; ok: boolean; _count: { _all: number } }[], id: string) => {
-      const own = rows.filter((row) => row.serviceId === id);
-      const total = own.reduce((sum, row) => sum + row._count._all, 0);
-      const ok = own.find((row) => row.ok)?._count._all ?? 0;
-      return total ? Math.round((ok / total) * 1000) / 10 : null;
-    };
+    const agentOnline = new Map(servers.map((server) => [server.id, agentStateOf(server.lastSeenAt) === "online"]));
 
     return services.map((service, index) => {
       const recent = recentRows[index];
       const latest = recent[0] ?? null;
-      const lastOkAt = lastOkRows.find((row) => row.serviceId === service.id)?._max.checkedAt ?? null;
+      const online = agentOnline.get(service.serverId) ?? false;
+      const status = statusOf(service, recent, online);
 
       return {
-        avgLatency24h: roundOrNull(day.find((row) => row.serviceId === service.id && row.ok)?._avg.latencyMs ?? null),
+        avgLatency24h: uptime.avgLatency24h(service.id),
         enabled: service.enabled,
         expect: service.expect as ServiceExpect,
         failingSince: failingSince(recent),
@@ -267,50 +254,21 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
               statusCode: latest.statusCode
             }
           : null,
-        lastOkAt: lastOkAt?.toISOString() ?? null,
+        lastOkAt: uptime.lastOkAt(service.id),
         name: service.name,
-        reason: latest && !latest.ok ? ((latest.reason as ServiceReason | null) ?? "error") : null,
+        reason: reasonOf(status, recent, online),
         recent: [...recent].reverse().map((check) => ({
           checkedAt: check.checkedAt.toISOString(),
           latencyMs: check.latencyMs,
           state: check.ok ? (check.slow ? "slow" : "ok") : "fail"
         })),
+        serverId: service.serverId,
         source: service.source as ServiceSource,
-        status: statusOf(service, recent),
+        status,
         timeoutMs: service.timeoutMs,
-        uptime24h: uptime(day, service.id),
-        uptime7d: uptime(week, service.id)
+        uptime24h: uptime.uptime24h(service.id),
+        uptime7d: uptime.uptime7d(service.id)
       };
     });
   }
-}
-
-/** `recent` is newest first. */
-function statusOf(service: MonitoredService, recent: ServiceCheck[]): ServiceStatus {
-  if (!service.enabled) return "paused";
-  if (!recent.length) return "unknown";
-
-  const latest = recent[0];
-  if (latest.ok) return latest.slow ? "slow" : "online";
-
-  // A missing process is clear right away, other failures need a second one in a row.
-  if (latest.reason === "process_missing") return "offline";
-
-  const failedInRow = recent.slice(0, FAILS_FOR_OFFLINE).filter((check) => !check.ok).length;
-  return failedInRow >= FAILS_FOR_OFFLINE || recent.length < FAILS_FOR_OFFLINE ? "offline" : "slow";
-}
-
-function failingSince(recent: ServiceCheck[]) {
-  if (!recent.length || recent[0].ok) return null;
-
-  let first = recent[0];
-  for (const check of recent) {
-    if (check.ok) break;
-    first = check;
-  }
-  return first.checkedAt.toISOString();
-}
-
-function roundOrNull(value: number | null) {
-  return value === null ? null : Math.round(value);
 }

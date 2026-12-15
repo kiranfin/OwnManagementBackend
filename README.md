@@ -338,23 +338,33 @@ Transit endpoints require an access token. Live data comes from the VVS EFA API 
 
 ## Server
 
+Several servers, one `om-agent` on each. The agent measures the machine and checks the backends on it, and pushes the values to this backend (no open port on the server, it also works behind NAT). The backend never calls an agent.
+
 ```http
 GET /api/server/access
 GET /api/server/overview
-GET /api/server/metrics?type=cpu|network|disk&range=1h|24h|7d
+POST /api/server/servers
+PATCH /api/server/servers/:id
+DELETE /api/server/servers/:id
+PUT /api/server/servers/order
+POST /api/server/servers/:id/token
+GET /api/server/servers/:id/metrics?range=1h|24h|7d
+GET /api/server/servers/:id/discovered
+POST /api/server/discovered/dismiss
 GET /api/server/services
 POST /api/server/services
 POST /api/server/services/test
 PATCH /api/server/services/:id
 DELETE /api/server/services/:id
 POST /api/server/services/:id/check
-GET /api/server/discovered
-POST /api/server/discovered/dismiss
 ```
 
-Everything except `/access` is only for the emails in `OWNER_EMAILS`. Registration is open, and the health checks let the server call URLs inside its own network, so other accounts must not reach it. `/access` tells the app whether to show the module.
+Everything except `/access` is only for the emails in `OWNER_EMAILS`. Registration is open, and the health checks let a server call URLs inside its own network, so other accounts must not reach it. `/access` tells the app whether to show the module.
 
-- **Hetzner data:** `HETZNER_API_TOKEN` (read-only) gives status, type, IP, traffic and the CPU, network and disk history. The backend caches it (server info 60 s, history 1 to 30 min), so the Hetzner limit of 3600 requests per hour is never close.
-- **Local values:** RAM (`/proc/meminfo`), disk (`statfs /`), load and CPU are read on the machine the backend runs on. On the Hetzner server that is the server itself. On Windows some of them stay empty.
-- **Backend checks:** every minute for all enabled entries in `MonitoredService`, results in `ServiceCheck`, kept for 7 days. A backend counts as offline after two failed checks in a row, or right away when its local port has no listening process. The OwnManagement backend adds itself on the first start.
-- **Discovery:** without Docker the backend reads the listening ports from `/proc/net/tcp`, maps them to their process through `/proc/<pid>/fd` and tries `/api/health`, `/health`, `/healthz`, `/status`. The process name and folder are only visible for processes of the same Linux user. When a Docker socket is reachable (`DOCKER_HOST`, or `/var/run/docker.sock`), running containers with published ports are added too, with the labels `ownmanagement.name` and `ownmanagement.health`. Use a read-only socket proxy instead of mounting the socket directly.
+- **Overview:** `GET /api/server/overview` is the one call for the module page and the Heute tile: `servers` (name, tag, provider, location, agent state, host info, live values, month traffic, counts), `services` (with `serverId`), `summary`, 30 `days` for the status bars and `lastIncidentAt`. Server names, provider and location are free text, nothing is tied to one provider.
+- **Add a server:** `POST /api/server/servers` answers `{ server, agentToken, installCommand }`. The token is shown only here (only its sha256 is stored). `POST .../token` makes a new one and the old one stops working. `installCommand` is `null` when `PUBLIC_BASE_URL` is not set. The server that holds the backend itself (source `self`) cannot be removed.
+- **Agent:** `POST /api/agent/report` every 15 seconds (header `Authorization: Bearer <token>`, no JWT) with stats, check results and answers to commands. The answer lists the backends to check, `checkEverySeconds`, `discoverEverySeconds` and `latestVersion`. `GET /api/agent/commands` is a long poll (held up to 25 s) for `test`, `check` and `discover` requests of the app. `GET /api/agent/install.sh` and `GET /api/agent/bundle` are public (no secret inside) and serve the installer and the built agent from `agent/`. The agent source is in `agent/`, it is built by `npm run build` and shipped in the Docker image.
+- **Install:** on each server (Node 20 or newer on the host): `curl -fsSL <PUBLIC_BASE_URL>/api/agent/install.sh | sudo bash -s -- <token>`. It installs `/opt/om-agent`, writes `/etc/om-agent/agent.env` (mode 600) and a systemd unit that runs as the calling user. Run it again to update, `-- --remove` uninstalls. `API_PORT` (default 4002, the host port of `docker-compose.prod.yml`) is where the agent on the Docker host reaches this backend for its own health check.
+- **History:** one `ServerSample` row per server and minute (mean of that minute's reports, CPU and RAM in percent, network in bytes per second), kept 7 days. `metrics?range=` buckets them: `1h` raw minutes, `24h` 15 minutes, `7d` 2 hours. Month traffic counters restart when the month changes.
+- **Backend checks:** run by the agent on the server the backend belongs to, every 60 s, so `localhost` URLs and the "process missing" detection mean that machine. Results go to `ServiceCheck` (7 days) and `ServiceUptimeDay` (35 days, feeds the 30 day bars). A backend counts as offline after two failed checks in a row, or right away when its local port has no listening process. When the agent of its server was not seen for 3 minutes the status is `unknown` with reason `agent_offline`. `POST /services/test` and `/services/:id/check` wait up to 20 s for the agent and answer 504 "Der Agent auf <name> hat nicht geantwortet" otherwise. The OwnManagement backend adds itself on the first start.
+- **Discovery:** the agent scans its machine every 2 minutes: listening ports from `/proc/net/tcp`, mapped to their process through `/proc/<pid>/fd`, tried on `/api/health`, `/health`, `/healthz`, `/status`. The process name and folder are only visible for processes of the agent's Linux user. When a Docker socket is reachable (`DOCKER_HOST` in `agent.env`, or `/var/run/docker.sock`), running containers with published ports are added too, with the labels `ownmanagement.name` and `ownmanagement.health`. Use a read-only socket proxy instead of mounting the socket directly. The backend hides what is monitored already and what was dismissed (keys are `<serverId>:port:<n>`).

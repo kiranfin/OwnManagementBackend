@@ -3,15 +3,12 @@ import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Mi
 const EXPECT = ["2xx", "200", "json"] as const;
 const URL_OPTIONS = { protocols: ["http", "https"], require_protocol: true, require_tld: false };
 
-export class MetricsQueryDto {
-  @IsIn(["cpu", "network", "disk"])
-  type!: "cpu" | "network" | "disk";
-
-  @IsIn(["1h", "24h", "7d"])
-  range!: "1h" | "24h" | "7d";
-}
-
 export class TestServiceDto {
+  /** The server whose agent runs the check, so localhost URLs mean that machine. */
+  @IsString()
+  @MaxLength(60)
+  serverId!: string;
+
   @IsUrl(URL_OPTIONS)
   @MaxLength(500)
   healthUrl!: string;
@@ -38,6 +35,11 @@ export class CreateServiceDto extends TestServiceDto {
 }
 
 export class UpdateServiceDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  serverId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(60)
