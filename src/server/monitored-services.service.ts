@@ -1,5 +1,4 @@
-import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
+import { BadGatewayException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { MonitoredService } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentCommandsService } from "./agent-commands.service";
@@ -16,9 +15,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const KEEP_CHECKS_MS = 7 * DAY_MS;
 const KEEP_SAMPLES_MS = 7 * DAY_MS;
 const KEEP_UPTIME_DAYS_MS = 35 * DAY_MS;
-const DEFAULT_API_PORT = 4002;
 
-/** The backends the owner watches. Their checks run on the agent of the server they belong to. */
+/** The backends a user watches, found through the user's servers. Their checks run on the agent of the server they belong to. */
 @Injectable()
 export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(MonitoredServicesService.name);
@@ -26,19 +24,11 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     private readonly commands: AgentCommandsService,
-    private readonly config: ConfigService,
     private readonly ingest: AgentIngestService,
     private readonly prisma: PrismaService
   ) {}
 
-  async onModuleInit() {
-    try {
-      await this.ensureSelf();
-    } catch (error) {
-      // Do not block the whole backend when the migration is missing, only the server module is affected.
-      this.logger.warn(`Server module not ready (migration applied?): ${error instanceof Error ? error.message : String(error)}`);
-    }
-
+  onModuleInit() {
     this.pruneTimer = setInterval(() => void this.prune(), PRUNE_INTERVAL_MS);
     this.pruneTimer.unref();
   }
@@ -47,20 +37,23 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     if (this.pruneTimer) clearInterval(this.pruneTimer);
   }
 
-  async list(): Promise<ServiceView[]> {
-    const services = await this.prisma.monitoredService.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
+  async list(userId: string): Promise<ServiceView[]> {
+    const services = await this.prisma.monitoredService.findMany({
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      where: { server: { userId } }
+    });
     return this.toViews(services);
   }
 
-  async get(id: string): Promise<ServiceView> {
-    const [view] = await this.toViews([await this.ensureExists(id)]);
+  async get(userId: string, id: string): Promise<ServiceView> {
+    const [view] = await this.toViews([await this.ensureExists(userId, id)]);
     return view;
   }
 
-  async create(dto: CreateServiceDto) {
-    await this.requireServer(dto.serverId);
+  async create(userId: string, dto: CreateServiceDto) {
+    await this.requireServer(userId, dto.serverId);
 
-    const last = await this.prisma.monitoredService.findFirst({ orderBy: { sortOrder: "desc" } });
+    const last = await this.prisma.monitoredService.findFirst({ orderBy: { sortOrder: "desc" }, where: { server: { userId } } });
     const service = await this.prisma.monitoredService.create({
       data: {
         expect: dto.expect ?? "2xx",
@@ -73,13 +66,13 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
       }
     });
 
-    await this.checkWhenAgentIsThere(service);
-    return this.get(service.id);
+    await this.checkWhenAgentIsThere(userId, service);
+    return this.get(userId, service.id);
   }
 
-  async update(id: string, dto: UpdateServiceDto) {
-    await this.ensureExists(id);
-    if (dto.serverId) await this.requireServer(dto.serverId);
+  async update(userId: string, id: string, dto: UpdateServiceDto) {
+    await this.ensureExists(userId, id);
+    if (dto.serverId) await this.requireServer(userId, dto.serverId);
 
     const service = await this.prisma.monitoredService.update({
       data: {
@@ -94,31 +87,26 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (service.enabled && (dto.healthUrl || dto.expect || dto.timeoutMs || dto.enabled || dto.serverId)) {
-      await this.checkWhenAgentIsThere(service);
+      await this.checkWhenAgentIsThere(userId, service);
     }
-    return this.get(id);
+    return this.get(userId, id);
   }
 
-  async remove(id: string) {
-    const service = await this.ensureExists(id);
-
-    if (service.source === "self") {
-      throw new BadRequestException("Das eigene Backend kann nicht entfernt werden, nur pausiert");
-    }
-
+  async remove(userId: string, id: string) {
+    await this.ensureExists(userId, id);
     await this.prisma.monitoredService.delete({ where: { id } });
     return { success: true as const };
   }
 
   /** Asks the agent to check now and waits for it (504 when the agent does not answer). */
-  async checkNow(id: string) {
-    await this.runCheck(await this.ensureExists(id));
-    return this.get(id);
+  async checkNow(userId: string, id: string) {
+    await this.runCheck(userId, await this.ensureExists(userId, id));
+    return this.get(userId, id);
   }
 
   /** Runs a check on the agent of `dto.serverId` for the add sheet, without saving anything. */
-  async test(dto: TestServiceDto): Promise<HealthCheckResult> {
-    const server = await this.requireServer(dto.serverId);
+  async test(userId: string, dto: TestServiceDto): Promise<HealthCheckResult> {
+    const server = await this.requireServer(userId, dto.serverId);
     const result = await this.commands.request(server, {
       expect: dto.expect ?? "2xx",
       healthUrl: dto.healthUrl,
@@ -129,13 +117,13 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     return this.completeResult(server.name, result);
   }
 
-  /** Ports of the local URLs of one server, so the scan does not offer what is monitored already. */
+  /** URLs monitored on one server, so the scan does not offer them again. The caller has checked the server is the user's. */
   async knownUrls(serverId: string) {
     return (await this.prisma.monitoredService.findMany({ select: { healthUrl: true }, where: { serverId } })).map((service) => service.healthUrl);
   }
 
-  private async runCheck(service: MonitoredService) {
-    const server = await this.requireServer(service.serverId);
+  private async runCheck(userId: string, service: MonitoredService) {
+    const server = await this.requireServer(userId, service.serverId);
     const result = this.completeResult(
       server.name,
       await this.commands.request(server, {
@@ -151,12 +139,12 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** A fresh entry should not stay grey for a minute, but a missing agent must not block saving it. */
-  private async checkWhenAgentIsThere(service: MonitoredService) {
+  private async checkWhenAgentIsThere(userId: string, service: MonitoredService) {
     const server = await this.prisma.server.findUnique({ select: { lastSeenAt: true }, where: { id: service.serverId } });
     if (agentStateOf(server?.lastSeenAt ?? null) !== "online") return;
 
     try {
-      await this.runCheck(service);
+      await this.runCheck(userId, service);
     } catch (error) {
       this.logger.warn(`First check of ${service.name} failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -191,30 +179,14 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /**
-   * The OwnManagement backend monitors itself from the first start on, through the agent on its own machine. That
-   * agent runs on the host, so it reaches the backend on the published port (API_PORT), not the container's port.
-   */
-  private async ensureSelf() {
-    if (await this.prisma.monitoredService.findFirst({ where: { source: "self" } })) return;
-
-    const first = await this.prisma.server.findFirst({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
-    if (!first) return;
-
-    const port = this.config.get<number>("API_PORT", DEFAULT_API_PORT);
-    await this.prisma.monitoredService.create({
-      data: { healthUrl: `http://127.0.0.1:${port}/api/health`, name: "OwnManagement", serverId: first.id, sortOrder: 0, source: "self" }
-    });
-  }
-
-  private async requireServer(id: string) {
-    const server = await this.prisma.server.findUnique({ select: { id: true, name: true }, where: { id } });
+  private async requireServer(userId: string, id: string) {
+    const server = await this.prisma.server.findFirst({ select: { id: true, name: true }, where: { id, userId } });
     if (!server) throw new NotFoundException("Server nicht gefunden");
     return server;
   }
 
-  private async ensureExists(id: string) {
-    const service = await this.prisma.monitoredService.findUnique({ where: { id } });
+  private async ensureExists(userId: string, id: string) {
+    const service = await this.prisma.monitoredService.findFirst({ where: { id, server: { userId } } });
     if (!service) throw new NotFoundException("Backend nicht gefunden");
     return service;
   }

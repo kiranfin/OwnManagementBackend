@@ -32,13 +32,17 @@ export class ServerOverviewService {
     private readonly services: MonitoredServicesService
   ) {}
 
-  async overview(): Promise<ServerOverview> {
+  async overview(userId: string): Promise<ServerOverview> {
     const now = new Date();
     const [servers, services, days, incident] = await Promise.all([
-      this.servers.list(),
-      this.services.list(),
-      this.loadDays(now),
-      this.prisma.serviceCheck.findFirst({ orderBy: { checkedAt: "desc" }, select: { checkedAt: true }, where: { ok: false } })
+      this.servers.list(userId),
+      this.services.list(userId),
+      this.loadDays(userId, now),
+      this.prisma.serviceCheck.findFirst({
+        orderBy: { checkedAt: "desc" },
+        select: { checkedAt: true },
+        where: { ok: false, service: { server: { userId } } }
+      })
     ]);
 
     return {
@@ -52,8 +56,8 @@ export class ServerOverviewService {
   }
 
   /** One server as the app shows it, for the answers of create and update. */
-  async viewOf(server: Server): Promise<ServerView> {
-    const services = (await this.services.list()).filter((service) => service.serverId === server.id);
+  async viewOf(userId: string, server: Server): Promise<ServerView> {
+    const services = (await this.services.list(userId)).filter((service) => service.serverId === server.id);
     return this.view(server, services);
   }
 
@@ -61,9 +65,9 @@ export class ServerOverviewService {
     return toServerView(server, this.live.getLive(server.id), services.length ? countServices(services) : EMPTY_COUNTS, this.bundle.latestVersion());
   }
 
-  private async loadDays(now: Date) {
+  private async loadDays(userId: string, now: Date) {
     const since = new Date(now.getTime() - (UPTIME_DAYS + 2) * 24 * 60 * 60 * 1000);
-    const rows = await this.prisma.serviceUptimeDay.findMany({ where: { day: { gte: since } } });
+    const rows = await this.prisma.serviceUptimeDay.findMany({ where: { day: { gte: since }, service: { server: { userId } } } });
     return buildUptimeDays(rows, now, this.config.getOrThrow<string>("APP_TIME_ZONE"));
   }
 }

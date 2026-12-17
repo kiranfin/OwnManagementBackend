@@ -1,5 +1,4 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,6 +6,11 @@ import { join } from "node:path";
 const AGENT_DIR = join(__dirname, "..", "..", "agent");
 const BUNDLE_DIR = join(AGENT_DIR, "dist");
 const URL_PLACEHOLDER = "__OM_URL__";
+const CODE_PLACEHOLDER = "__OM_CODE__";
+const INVALID_CODE_SCRIPT = `#!/usr/bin/env bash
+echo "om-agent: Der Befehl ist ungültig oder abgelaufen. Hol dir in der App einen neuen (Server > Server verbinden)." >&2
+exit 1
+`;
 
 export type AgentBundle = { version: string; files: Record<string, string> };
 
@@ -17,8 +21,6 @@ export type AgentBundle = { version: string; files: Record<string, string> };
 @Injectable()
 export class AgentBundleService {
   private cached: AgentBundle | null = null;
-
-  constructor(private readonly config: ConfigService) {}
 
   /** Version of the bundled agent, null when this backend was started without a built agent (local development). */
   latestVersion(): string | null {
@@ -48,11 +50,13 @@ export class AgentBundleService {
     return this.cached;
   }
 
-  /** The install script with this backend's public address filled in. */
-  installScript(): string {
-    const baseUrl = this.config.get<string | undefined>("PUBLIC_BASE_URL");
-    if (!baseUrl) throw new ServiceUnavailableException("PUBLIC_BASE_URL ist nicht gesetzt, der Installer weiß nicht, wohin der Agent melden soll");
+  /** The install script with this backend's address filled in, and the connect code when a server is being connected. */
+  installScript(baseUrl: string, code = ""): string {
+    return readFileSync(join(AGENT_DIR, "install.sh"), "utf8").replaceAll(URL_PLACEHOLDER, baseUrl).replaceAll(CODE_PLACEHOLDER, code);
+  }
 
-    return readFileSync(join(AGENT_DIR, "install.sh"), "utf8").replaceAll(URL_PLACEHOLDER, baseUrl);
+  /** What `curl .../agent/i/<code> | sudo bash` runs for a code that is unknown, expired or used up. */
+  invalidCodeScript(): string {
+    return INVALID_CODE_SCRIPT;
   }
 }

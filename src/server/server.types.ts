@@ -4,7 +4,7 @@ export const SERVER_COLORS = ["blue", "teal", "plum", "amber", "green", "red", "
 export type ServerColor = (typeof SERVER_COLORS)[number];
 
 export type ServiceExpect = "2xx" | "200" | "json";
-export type ServiceSource = "self" | "manual" | "discovered";
+export type ServiceSource = "manual" | "discovered";
 export type ServiceStatus = "online" | "slow" | "offline" | "unknown" | "paused";
 export type ServiceReason = "process_missing" | "timeout" | "refused" | "http_status" | "unexpected_body" | "error" | "agent_offline";
 

@@ -5,7 +5,7 @@ import { HostInfo, Stats } from "./types";
 type CpuTimes = { idle: number; total: number };
 
 /** Interfaces that only carry traffic between this machine's own containers: counting them would double the traffic. */
-const VIRTUAL_INTERFACES = /^(lo|docker\d*|veth.*|br-.*|virbr.*)$/;
+export const VIRTUAL_INTERFACES = /^(lo|docker\d*|veth.*|br-.*|virbr.*)$/;
 
 const isLinux = () => platform() === "linux";
 

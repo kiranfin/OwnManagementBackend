@@ -23,8 +23,13 @@ export function parseEnvFile(text: string): Record<string, string> {
   return values;
 }
 
+/** Where the settings live: `OM_AGENT_ENV` for tests and local runs, else the file the installer writes. */
+export function settingsPath(): string {
+  return process.env.OM_AGENT_ENV ?? DEFAULT_ENV_FILE;
+}
+
 /** Reads the settings the installer wrote. Throws with a message that says what to fix. */
-export function loadSettings(path = process.env.OM_AGENT_ENV ?? DEFAULT_ENV_FILE): AgentSettings {
+export function loadSettings(path = settingsPath()): AgentSettings {
   let values: Record<string, string>;
 
   try {

@@ -61,10 +61,4 @@ describe("Auth (e2e)", () => {
     await request(app.getHttpServer()).post("/api/auth/logout").set(bearer(user)).expect(201);
     await request(app.getHttpServer()).post("/api/auth/refresh").send({ refreshToken: refreshed.body.refreshToken }).expect(401);
   });
-
-  it("keeps the server module closed for everyone but the owner", async () => {
-    const user = await registerUser(app);
-
-    await request(app.getHttpServer()).get("/api/server/overview").set(bearer(user)).expect(403);
-  });
 });

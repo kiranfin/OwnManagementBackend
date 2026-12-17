@@ -9,11 +9,13 @@ function row(overrides: Partial<Server> = {}): Server {
     agentTokenHash: "hash",
     agentVersion: "1.0.0",
     color: "teal",
+    connectCodeId: null,
     createdAt: new Date(now),
     id: "s1",
     info: null,
     lastSeenAt: new Date(now - 10_000),
     location: "Nuremberg",
+    machineIdHash: null,
     name: "Home",
     provider: "Hetzner",
     short: "HM",
@@ -22,6 +24,7 @@ function row(overrides: Partial<Server> = {}): Server {
     trafficMonth: "2026-12",
     trafficOutBytes: BigInt(250),
     updatedAt: new Date(now),
+    userId: "u1",
     ...overrides
   };
 }

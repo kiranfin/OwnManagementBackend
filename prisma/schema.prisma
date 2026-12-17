@@ -47,6 +47,8 @@ model User {
   uniCourses               UniCourse[]
   uniEvents                UniEvent[]
   iliasLinks               IliasLink[]
+  servers                  Server[]
+  serverConnectCodes       ServerConnectCode[]
 }
 
 model Category {
@@ -715,10 +717,11 @@ enum WatchStatus {
   DROPPED
 }
 
-/// Server module: a backend whose health endpoint is checked every minute. Not per user, the module is owner only.
-/// One machine with its own agent. Provider, location and address are free text for the owner.
+/// Server module: one machine of one user with its own agent. Provider, location and address are free text.
+/// Services, samples and checks belong to a user through their server.
 model Server {
   id              String    @id @default(cuid())
+  userId          String
   name            String
   /// Up to three characters for the tag tile in the app.
   short           String
@@ -730,6 +733,10 @@ model Server {
   sortOrder       Int       @default(0)
   /// sha256 hex of the agent token. The token itself is shown once and never stored.
   agentTokenHash  String?   @unique
+  /// sha256 hex of `/etc/machine-id`: the same machine connecting again reconnects this server instead of adding one.
+  machineIdHash   String?
+  /// The connect code the agent enrolled with, so the app can show what a code connected. Null once the code is gone.
+  connectCodeId   String?
   agentVersion    String?
   lastSeenAt      DateTime?
   /// hostname, os, kernel, cpuCount, memTotal, diskTotal, bootedAt as the agent reports them.
@@ -741,8 +748,35 @@ model Server {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  services MonitoredService[]
-  samples  ServerSample[]
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectCode ServerConnectCode?  @relation("EnrolledWith", fields: [connectCodeId], references: [id], onDelete: SetNull)
+  boundCodes  ServerConnectCode[] @relation("BoundTo")
+  services    MonitoredService[]
+  samples     ServerSample[]
+
+  @@unique([userId, machineIdHash])
+  @@index([userId])
+  @@index([connectCodeId])
+}
+
+/// The code in "curl .../api/agent/i/<code> | sudo bash". Only its hash is stored. An open code (no `serverId`) connects up
+/// to `maxUses` new servers, a bound one ("Neu verbinden") replaces the agent of exactly one server.
+model ServerConnectCode {
+  id        String   @id @default(cuid())
+  userId    String
+  codeHash  String   @unique
+  serverId  String?
+  expiresAt DateTime
+  maxUses   Int
+  uses      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server   Server?  @relation("BoundTo", fields: [serverId], references: [id], onDelete: Cascade)
+  enrolled Server[] @relation("EnrolledWith")
+
+  @@index([userId])
+  @@index([serverId])
 }
 
 /// One row per server and minute (average of the reports in that minute). Kept for 7 days.
@@ -776,7 +810,7 @@ model MonitoredService {
   expect    String   @default("2xx")
   timeoutMs Int      @default(5000)
   enabled   Boolean  @default(true)
-  /// "self" (this backend), "manual" or "discovered".
+  /// "manual" or "discovered".
   source    String   @default("manual")
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
@@ -822,7 +856,7 @@ model ServiceCheck {
   @@index([checkedAt])
 }
 
-/// Discovered services the owner chose to ignore, by key ("<serverId>:port:4100", "<serverId>:docker:name").
+/// Discovered services a user chose to ignore, by key ("<serverId>:port:4100", "<serverId>:docker:name").
 model DismissedDiscovery {
   key       String   @id
   createdAt DateTime @default(now())

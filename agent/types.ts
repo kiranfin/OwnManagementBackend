@@ -79,3 +79,17 @@ export type AgentAnswer = {
   discoverEverySeconds: number;
   latestVersion: string | null;
 };
+
+/** What the machine tells about itself when it connects, to guess the provider and the address. */
+export type EnrollHints = {
+  /** DMI `sys_vendor`, for example "Hetzner". */
+  vendor: string | null;
+  /** DMI `product_name` or the device tree model of a Raspberry Pi. */
+  model: string | null;
+  /** First IPv4 address of a real network interface. */
+  address: string | null;
+};
+
+export type EnrollRequest = { code: string; machineId: string; info: HostInfo; hints: EnrollHints };
+
+export type EnrollAnswer = { serverId: string; name: string; token: string };
