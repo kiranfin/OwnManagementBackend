@@ -1,6 +1,5 @@
 import { SERVER_COLORS, ServerColor } from "./server.types";
 
-const MAX_NAME_LENGTH = 60;
 const MAX_SHORT_LENGTH = 3;
 const MAX_SHORT_NUMBER = 99;
 
@@ -16,12 +15,6 @@ const PROVIDER_HINTS: { pattern: RegExp; provider: string }[] = [
   { pattern: /microsoft.*virtual machine|hyper-v/i, provider: "Azure" },
   { pattern: /raspberry pi/i, provider: "Raspberry Pi" }
 ];
-
-/** The host name without its domain, "Server n" when the machine does not tell one. */
-export function nameFromHostname(hostname: string | null | undefined, fallbackNumber: number): string {
-  const label = (hostname ?? "").trim().split(".")[0]?.trim() ?? "";
-  return label ? label.slice(0, MAX_NAME_LENGTH) : `Server ${fallbackNumber}`;
-}
 
 /** Up to three characters for the tag tile, different from the ones the user already has ("KI", then "KIR", ...). */
 export function pickShort(name: string, taken: string[]): string {

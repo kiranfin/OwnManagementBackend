@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, UseGuards 
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
-import { CreateServiceDto, DismissDiscoveryDto, TestServiceDto, UpdateServiceDto } from "./dto/server.dto";
+import { BulkServicesDto, CreateServiceDto, DismissDiscoveryDto, TestServiceDto, UpdateServiceDto } from "./dto/server.dto";
 import { MonitoredServicesService } from "./monitored-services.service";
 import { ServerDiscoveryService } from "./server-discovery.service";
 import { ServerOverview, ServerOverviewService } from "./server-overview.service";
@@ -30,6 +30,11 @@ export class ServerController {
   @Post("services")
   createService(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateServiceDto) {
     return this.services.create(user.id, dto);
+  }
+
+  @Post("services/bulk")
+  createServices(@CurrentUser() user: AuthenticatedUser, @Body() dto: BulkServicesDto) {
+    return this.services.createMany(user.id, dto);
   }
 
   /** Checks a URL on the chosen server's agent without saving it, for the add sheet. */

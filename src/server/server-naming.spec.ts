@@ -1,17 +1,6 @@
-import { nameFromHostname, pickColor, pickShort, providerFromHints } from "./server-naming";
+import { pickColor, pickShort, providerFromHints } from "./server-naming";
 
 describe("server naming", () => {
-  it("takes the host name without its domain", () => {
-    expect(nameFromHostname("kiranfin", 1)).toBe("kiranfin");
-    expect(nameFromHostname("web-1.example.com", 1)).toBe("web-1");
-  });
-
-  it("falls back to a numbered name", () => {
-    expect(nameFromHostname(null, 3)).toBe("Server 3");
-    expect(nameFromHostname("  ", 2)).toBe("Server 2");
-    expect(nameFromHostname(".local", 2)).toBe("Server 2");
-  });
-
   it("picks the first two letters, then more, and never one that is taken", () => {
     expect(pickShort("kiranfin", [])).toBe("KI");
     expect(pickShort("kiranfin", ["ki"])).toBe("KIR");

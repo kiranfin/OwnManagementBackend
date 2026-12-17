@@ -759,17 +759,27 @@ model Server {
   @@index([connectCodeId])
 }
 
-/// The code in "curl .../api/agent/i/<code> | sudo bash". Only its hash is stored. An open code (no `serverId`) connects up
-/// to `maxUses` new servers, a bound one ("Neu verbinden") replaces the agent of exactly one server.
+/// The code in "curl .../api/agent/i/<code> | sudo bash". Only its hash is stored. A code without `serverId` connects one
+/// new server with the name and address the user entered, a bound one ("Erneut verbinden") replaces the agent of exactly
+/// one server (its name and address are copied here).
 model ServerConnectCode {
-  id        String   @id @default(cuid())
-  userId    String
-  codeHash  String   @unique
-  serverId  String?
-  expiresAt DateTime
-  maxUses   Int
-  uses      Int      @default(0)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  userId     String
+  codeHash   String   @unique
+  serverId   String?
+  /// What the user calls the server, and the IP or domain they entered.
+  name       String
+  address    String
+  /// The IPs the address pointed to when the code was made, to tell whether the install came from that address.
+  resolved   String[]
+  /// open, started (script fetched), failed (script reported an error), enrolled (token handed out), reporting (first report).
+  stage      String   @default("open")
+  /// Key of the reason the script reported, see `connect-stage.ts`.
+  failReason String?
+  expiresAt  DateTime
+  maxUses    Int
+  uses       Int      @default(0)
+  createdAt  DateTime @default(now())
 
   user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   server   Server?  @relation("BoundTo", fields: [serverId], references: [id], onDelete: Cascade)

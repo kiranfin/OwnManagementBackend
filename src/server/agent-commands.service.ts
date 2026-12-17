@@ -36,6 +36,8 @@ export class AgentCommandsService {
         this.queues.set(server.id, (this.queues.get(server.id) ?? []).filter((queued) => queued.id !== command.id));
         reject(new GatewayTimeoutException(`Der Agent auf ${server.name} hat nicht geantwortet`));
       }, COMMAND_TIMEOUT_MS);
+      // A scan asked for right after enroll may never be answered, that must not keep a stopping process alive.
+      timer.unref();
 
       this.pending.set(command.id, { resolve, serverId: server.id, timer });
       this.queues.set(server.id, [...(this.queues.get(server.id) ?? []), command]);

@@ -6,6 +6,8 @@ import { AgentBundleService } from "./agent-bundle.service";
 import { AgentCommandsService } from "./agent-commands.service";
 import { AgentServer } from "./agent-token.guard";
 import { AgentReportDto, CheckReportDto, DiscoveredReportDto } from "./dto/agent.dto";
+import { ServerChanges } from "./server-changes";
+import { ServerConnectService } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 import { MinuteAverage, NetDelta, liveOf, netDelta, valuesOf } from "./server-samples";
 import { dayKey } from "./uptime-days";
@@ -33,7 +35,9 @@ export class AgentIngestService {
   constructor(
     private readonly bundle: AgentBundleService,
     private readonly commands: AgentCommandsService,
+    private readonly changes: ServerChanges,
     private readonly config: ConfigService,
+    private readonly connect: ServerConnectService,
     private readonly prisma: PrismaService,
     private readonly store: ServerLiveStore
   ) {}
@@ -46,6 +50,9 @@ export class AgentIngestService {
 
     if (report.discovered) this.store.setScan(server.id, report.discovered.map((entry) => toDiscovered(server.id, entry)));
     for (const answer of report.results ?? []) this.commands.complete(server.id, answer.commandId, answer.result ?? null);
+
+    await this.connect.firstReport(server);
+    this.changes.notify(server.userId);
 
     const services = await this.prisma.monitoredService.findMany({
       orderBy: { sortOrder: "asc" },

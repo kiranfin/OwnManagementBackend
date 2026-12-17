@@ -1,9 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { hostname, networkInterfaces, platform } from "node:os";
+import { hostname, platform } from "node:os";
 import { BackendError, enrollWithBackend } from "./client";
 import { parseEnvFile, settingsPath } from "./config";
-import { VIRTUAL_INTERFACES, readHostInfo } from "./stats";
+import { readHostInfo } from "./stats";
 import { EnrollAnswer, EnrollHints } from "./types";
 
 const MACHINE_ID_FILES = ["/etc/machine-id", "/var/lib/dbus/machine-id"];
@@ -30,23 +30,9 @@ export function readMachineId(read: TextReader, env: NodeJS.ProcessEnv = process
   return known || (system === "linux" ? null : `${system}-${host}`);
 }
 
-type Interfaces = ReturnType<typeof networkInterfaces>;
-
-/** First IPv4 address of a real interface (not loopback, not a Docker or VM bridge), null when there is none. */
-export function primaryAddress(interfaces: Interfaces): string | null {
-  for (const [name, entries] of Object.entries(interfaces)) {
-    if (VIRTUAL_INTERFACES.test(name)) continue;
-
-    const found = entries?.find((entry) => (entry.family === "IPv4" || Number(entry.family) === 4) && !entry.internal);
-    if (found) return found.address;
-  }
-
-  return null;
-}
-
 /** What the machine says about itself. Every part is optional, a missing file only means a worse guess. */
-export function readHints(read: TextReader, interfaces: Interfaces): EnrollHints {
-  return { address: primaryAddress(interfaces), model: MODEL_FILES.map(read).find(Boolean) ?? null, vendor: read(VENDOR_FILE) };
+export function readHints(read: TextReader): EnrollHints {
+  return { model: MODEL_FILES.map(read).find(Boolean) ?? null, vendor: read(VENDOR_FILE) };
 }
 
 /** `agent.env` with the new address and token. A `DOCKER_HOST` line of an earlier install stays. */
@@ -70,7 +56,7 @@ export async function enroll(url: string, code: string, path: string = settingsP
 
   const answer: EnrollAnswer = await enrollWithBackend(url, {
     code,
-    hints: readHints(readTextFile, networkInterfaces()),
+    hints: readHints(readTextFile),
     info: await readHostInfo(),
     machineId
   });

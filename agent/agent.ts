@@ -100,7 +100,8 @@ export class Agent {
 
     for (;;) {
       failures = (await this.reportOnce()) ? 0 : failures + 1;
-      await this.sleepUntilWoken(failures ? backoffDelay(failures) : REPORT_EVERY_MS);
+      // A scan that finished during the report goes out at once, so a freshly connected server shows its backends in seconds.
+      await this.sleepUntilWoken(failures ? backoffDelay(failures) : this.discovered ? 0 : REPORT_EVERY_MS);
     }
   }
 
@@ -129,8 +130,10 @@ export class Agent {
   }
 
   private async discoverLoop() {
+    // The first scan runs right at the start, it does not wait for the interval the backend names in its first answer.
     for (;;) {
       this.discovered = await this.deps.scan(this.deps.dockerHost);
+      if (this.connected) this.wakeReport?.();
       await sleep(this.discoverEveryMs);
     }
   }

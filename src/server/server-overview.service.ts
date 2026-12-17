@@ -4,6 +4,7 @@ import { Server } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentBundleService } from "./agent-bundle.service";
 import { MonitoredServicesService } from "./monitored-services.service";
+import { ServerConnectService, PendingConnect } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 import { EMPTY_COUNTS, toServerView } from "./server-view";
 import { ServiceView } from "./service-views";
@@ -15,6 +16,8 @@ export type ServerOverview = {
   servers: ServerView[];
   services: ServiceView[];
   summary: ServiceCounts;
+  /** Commands that wait for their server, shown as quiet rows. */
+  pending: PendingConnect[];
   days: UptimeDay[];
   lastIncidentAt: string | null;
   updatedAt: string;
@@ -26,6 +29,7 @@ export class ServerOverviewService {
   constructor(
     private readonly bundle: AgentBundleService,
     private readonly config: ConfigService,
+    private readonly connect: ServerConnectService,
     private readonly live: ServerLiveStore,
     private readonly prisma: PrismaService,
     private readonly servers: ServersService,
@@ -34,9 +38,10 @@ export class ServerOverviewService {
 
   async overview(userId: string): Promise<ServerOverview> {
     const now = new Date();
-    const [servers, services, days, incident] = await Promise.all([
+    const [servers, services, pending, days, incident] = await Promise.all([
       this.servers.list(userId),
       this.services.list(userId),
+      this.connect.pending(userId),
       this.loadDays(userId, now),
       this.prisma.serviceCheck.findFirst({
         orderBy: { checkedAt: "desc" },
@@ -48,6 +53,7 @@ export class ServerOverviewService {
     return {
       days,
       lastIncidentAt: incident?.checkedAt.toISOString() ?? null,
+      pending,
       servers: servers.map((server) => this.view(server, services.filter((service) => service.serverId === server.id))),
       services,
       summary: countServices(services),

@@ -4,9 +4,11 @@ import { AgentBundleService } from "./agent-bundle.service";
 import { AgentCommandsService } from "./agent-commands.service";
 import { AgentIngestService } from "./agent-ingest.service";
 import { AgentReportDto, CheckReportDto } from "./dto/agent.dto";
+import { ServerChanges } from "./server-changes";
+import { ServerConnectService } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 
-const server = { id: "s1", name: "Home" };
+const server = { connectCodeId: "c1", id: "s1", name: "Home", userId: "u1" };
 
 function build(options: { trafficMonth?: string | null; knownServiceIds?: string[] } = {}) {
   const prisma = {
@@ -25,18 +27,24 @@ function build(options: { trafficMonth?: string | null; knownServiceIds?: string
     serviceUptimeDay: { upsert: jest.fn((args: unknown) => args) }
   };
   const commands = { complete: jest.fn() };
+  const connect = { firstReport: jest.fn(() => Promise.resolve()) };
+  const changes = new ServerChanges();
+  const changed = jest.fn();
+  changes.subscribe(changed);
   const bundle = { latestVersion: () => "1.0.0" };
   const config = { getOrThrow: () => "UTC" };
   const store = new ServerLiveStore();
   const service = new AgentIngestService(
     bundle as unknown as AgentBundleService,
     commands as unknown as AgentCommandsService,
+    changes,
     config as unknown as ConfigService,
+    connect as unknown as ServerConnectService,
     prisma as unknown as PrismaService,
     store
   );
 
-  return { commands, prisma, service, store };
+  return { changed, commands, connect, prisma, service, store };
 }
 
 const info = { cpuCount: 2, hostname: "home" };
@@ -61,6 +69,15 @@ describe("AgentIngestService", () => {
     const lastSample = prisma.serverSample.upsert.mock.calls.at(-1)?.[0] as { where: unknown; update: { cpu: number; memUsed: number } };
     expect(lastSample.where).toEqual({ serverId_at: { at: new Date("2026-12-16T12:00:00Z"), serverId: "s1" } });
     expect(lastSample.update).toMatchObject({ cpu: 20, memUsed: 50 });
+  });
+
+  it("marks the first report of a connected agent and tells the live push about the change", async () => {
+    const { changed, connect, service } = build();
+
+    await service.handleReport(server, report());
+
+    expect(connect.firstReport).toHaveBeenCalledWith(server);
+    expect(changed).toHaveBeenCalledWith("u1");
   });
 
   it("turns counters into rates and traffic, and skips the interval after a reboot", async () => {

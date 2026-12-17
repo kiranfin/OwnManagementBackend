@@ -2,11 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BackendError } from "./client";
-import { enroll, primaryAddress, readHints, readMachineId, readTextFile, renderEnvFile } from "./enroll";
+import { enroll, readHints, readMachineId, readTextFile, renderEnvFile } from "./enroll";
 
 type Files = Record<string, string>;
 const reader = (files: Files) => (path: string) => files[path] ?? null;
-const iface = (address: string, internal = false) => ({ address, cidr: null, family: "IPv4" as const, internal, mac: "00:00:00:00:00:00", netmask: "255.255.255.0" });
 
 describe("readMachineId", () => {
   it("reads /etc/machine-id, then the dbus copy", () => {
@@ -24,32 +23,17 @@ describe("readMachineId", () => {
   });
 });
 
-describe("primaryAddress", () => {
-  it("takes the first IPv4 of a real interface and skips loopback and container bridges", () => {
-    expect(primaryAddress({ docker0: [iface("172.17.0.1")], eth0: [iface("10.0.0.5")], lo: [iface("127.0.0.1", true)], wlan0: [iface("192.168.1.9")] })).toBe("10.0.0.5");
-  });
-
-  it("is null without any usable address", () => {
-    expect(primaryAddress({ lo: [iface("127.0.0.1", true)], veth1: [iface("172.18.0.1")] })).toBeNull();
-    expect(primaryAddress({})).toBeNull();
-  });
-});
-
 describe("readHints", () => {
   it("reads vendor and product name of a cloud server", () => {
-    expect(readHints(reader({ "/sys/class/dmi/id/product_name": "vServer", "/sys/class/dmi/id/sys_vendor": "Hetzner" }), { eth0: [iface("10.0.0.5")] })).toEqual({
-      address: "10.0.0.5",
-      model: "vServer",
-      vendor: "Hetzner"
-    });
+    expect(readHints(reader({ "/sys/class/dmi/id/product_name": "vServer", "/sys/class/dmi/id/sys_vendor": "Hetzner" }))).toEqual({ model: "vServer", vendor: "Hetzner" });
   });
 
   it("falls back to the device tree model of a Raspberry Pi", () => {
-    expect(readHints(reader({ "/proc/device-tree/model": "Raspberry Pi 4 Model B Rev 1.4" }), {})).toEqual({ address: null, model: "Raspberry Pi 4 Model B Rev 1.4", vendor: null });
+    expect(readHints(reader({ "/proc/device-tree/model": "Raspberry Pi 4 Model B Rev 1.4" }))).toEqual({ model: "Raspberry Pi 4 Model B Rev 1.4", vendor: null });
   });
 
   it("does not crash when none of the files exist", () => {
-    expect(readHints(reader({}), {})).toEqual({ address: null, model: null, vendor: null });
+    expect(readHints(reader({}))).toEqual({ model: null, vendor: null });
   });
 });
 
@@ -89,7 +73,7 @@ describe("enroll", () => {
     expect(fetchSpy.mock.calls[0][0]).toBe("https://om.example.com/api/agent/enroll");
     expect(sent).toMatchObject({ code: "7KQ4MZ2P", machineId: "machine-1" });
     expect(sent.info.hostname).toEqual(expect.any(String));
-    expect(sent.hints).toHaveProperty("address");
+    expect(Object.keys(sent.hints).sort()).toEqual(["model", "vendor"]);
     expect(readFileSync(path, "utf8")).toBe("OM_URL=https://om.example.com\nOM_TOKEN=t0ken\n");
   });
 

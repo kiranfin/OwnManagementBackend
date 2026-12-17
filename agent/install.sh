@@ -30,9 +30,25 @@ fail() {
   exit 1
 }
 
-[ "$(id -u)" -eq 0 ] || fail "Bitte mit sudo ausführen."
-[ "$(uname -s)" = "Linux" ] || fail "Der Agent läuft nur auf Linux."
-command -v systemctl >/dev/null 2>&1 || fail "Der Agent braucht systemd (systemctl wurde nicht gefunden)."
+# Tells the app why this stopped, so its checklist shows the reason instead of waiting. Best effort: a missing curl or a
+# backend that is not reachable must not hide the real error, and only a connect command (with a code) reports anything.
+report_fail() {
+  [ -n "$OM_CODE" ] || return 0
+  curl -fsS -m 10 -X POST -H "Content-Type: application/json" \
+    -d "{\"code\":\"$OM_CODE\",\"stage\":\"failed\",\"reason\":\"$1\"}" \
+    "$OM_URL/api/agent/progress" >/dev/null 2>&1 || true
+}
+
+# fail with a reason key for the app: die <key> <message>
+die() {
+  report_fail "$1"
+  shift
+  fail "$@"
+}
+
+[ "$(id -u)" -eq 0 ] || die no_root "Bitte mit sudo ausführen."
+[ "$(uname -s)" = "Linux" ] || die not_linux "Der Agent läuft nur auf Linux."
+command -v systemctl >/dev/null 2>&1 || die no_systemd "Der Agent braucht systemd (systemctl wurde nicht gefunden)."
 
 if [ "${1:-}" = "--remove" ]; then
   systemctl disable --now om-agent 2>/dev/null || true
@@ -72,25 +88,25 @@ download_node() {
     x86_64 | amd64) arch="x64" ;;
     aarch64 | arm64) arch="arm64" ;;
     armv7l) arch="armv7l" ;;
-    *) fail "Für die Prozessor-Architektur $(uname -m) gibt es kein Node.js zum Herunterladen. Installiere Node.js $MIN_NODE_MAJOR oder neuer und führe den Befehl noch einmal aus." ;;
+    *) die unsupported_arch "Für die Prozessor-Architektur $(uname -m) gibt es kein Node.js zum Herunterladen. Installiere Node.js $MIN_NODE_MAJOR oder neuer und führe den Befehl noch einmal aus." ;;
   esac
 
   echo "Node.js $MIN_NODE_MAJOR oder neuer fehlt, lade Node.js 22 herunter (nur für den Agenten)"
   TMP_DIR="$(mktemp -d)"
-  curl -fsSL "$NODE_DOWNLOAD/SHASUMS256.txt" -o "$TMP_DIR/SHASUMS256.txt" || fail "Node.js konnte nicht von nodejs.org geladen werden."
+  curl -fsSL "$NODE_DOWNLOAD/SHASUMS256.txt" -o "$TMP_DIR/SHASUMS256.txt" || die node_download "Node.js konnte nicht von nodejs.org geladen werden."
   line="$(grep -E "  node-v[0-9.]+-linux-$arch\.tar\.gz\$" "$TMP_DIR/SHASUMS256.txt" || true)"
-  [ -n "$line" ] || fail "Für $arch fand sich kein Node.js in der Prüfsummenliste von nodejs.org."
+  [ -n "$line" ] || die node_download "Für $arch fand sich kein Node.js in der Prüfsummenliste von nodejs.org."
   expected="${line%% *}"
   file="${line##* }"
 
-  curl -fsSL "$NODE_DOWNLOAD/$file" -o "$TMP_DIR/$file" || fail "Node.js konnte nicht von nodejs.org geladen werden."
+  curl -fsSL "$NODE_DOWNLOAD/$file" -o "$TMP_DIR/$file" || die node_download "Node.js konnte nicht von nodejs.org geladen werden."
   actual="$(sha256sum "$TMP_DIR/$file" | cut -d' ' -f1)"
-  [ "$actual" = "$expected" ] || fail "Die Prüfsumme von Node.js stimmt nicht, es wurde nichts installiert."
+  [ "$actual" = "$expected" ] || die node_download "Die Prüfsumme von Node.js stimmt nicht, es wurde nichts installiert."
 
   rm -rf "$NODE_DIR"
   mkdir -p "$NODE_DIR"
   tar -xzf "$TMP_DIR/$file" -C "$NODE_DIR" --strip-components=1
-  "$NODE_DIR/bin/node" -v >/dev/null 2>&1 || fail "Das heruntergeladene Node.js läuft auf diesem System nicht (zu altes Linux?). Installiere Node.js $MIN_NODE_MAJOR oder neuer selbst."
+  "$NODE_DIR/bin/node" -v >/dev/null 2>&1 || die node_unusable "Das heruntergeladene Node.js läuft auf diesem System nicht (zu altes Linux?). Installiere Node.js $MIN_NODE_MAJOR oder neuer selbst."
 }
 
 NODE_BIN="$(usable_node || true)"
@@ -100,8 +116,8 @@ if [ -z "$NODE_BIN" ]; then
 fi
 
 if ! id "$AGENT_USER" >/dev/null 2>&1; then
-  command -v useradd >/dev/null 2>&1 || fail "useradd wurde nicht gefunden, der Benutzer $AGENT_USER kann nicht angelegt werden."
-  useradd --system --no-create-home --shell "$(command -v nologin || echo /usr/sbin/nologin)" "$AGENT_USER" || fail "Der Benutzer $AGENT_USER konnte nicht angelegt werden."
+  command -v useradd >/dev/null 2>&1 || die user_create "useradd wurde nicht gefunden, der Benutzer $AGENT_USER kann nicht angelegt werden."
+  useradd --system --no-create-home --shell "$(command -v nologin || echo /usr/sbin/nologin)" "$AGENT_USER" || die user_create "Der Benutzer $AGENT_USER konnte nicht angelegt werden."
 fi
 
 echo "Lade den Agenten von $OM_URL"
@@ -118,14 +134,17 @@ process.stdin.on("data", (chunk) => (data += chunk)).on("end", () => {
   }
   console.log("om-agent " + bundle.version + " installiert");
 });
-' "$INSTALL_DIR" || fail "Der Agent konnte nicht von $OM_URL geladen werden."
+' "$INSTALL_DIR" || die bundle_download "Der Agent konnte nicht von $OM_URL geladen werden."
 chmod 755 "$INSTALL_DIR"
 chmod 644 "$INSTALL_DIR"/*.js
 
 SERVER_NAME=""
 if [ -n "$OM_CODE" ]; then
   # Runs as root, before the service exists, so a wrong or expired command shows up right here in the terminal.
-  SERVER_NAME="$(OM_AGENT_ENV="$CONFIG_FILE" "$NODE_BIN" "$INSTALL_DIR/index.js" enroll "$OM_URL" "$OM_CODE" </dev/null)" || exit 1
+  SERVER_NAME="$(OM_AGENT_ENV="$CONFIG_FILE" "$NODE_BIN" "$INSTALL_DIR/index.js" enroll "$OM_URL" "$OM_CODE" </dev/null)" || {
+    report_fail enroll_failed
+    exit 1
+  }
 fi
 chown "$AGENT_USER" "$CONFIG_FILE"
 chmod 755 "$CONFIG_DIR"
@@ -160,12 +179,12 @@ systemctl restart om-agent
 waited=0
 until systemctl is-active --quiet om-agent; do
   waited=$((waited + 1))
-  [ "$waited" -le "$START_WAIT_SECONDS" ] || fail "Der Agent startet nicht. Details: journalctl -u om-agent -n 30"
+  [ "$waited" -le "$START_WAIT_SECONDS" ] || die service_not_active "Der Agent startet nicht. Details: journalctl -u om-agent -n 30"
   sleep 1
 done
 # A crash right after the start shows up as "activating (auto-restart)", so look once more.
 sleep 3
-systemctl is-active --quiet om-agent || fail "Der Agent startet nicht. Details: journalctl -u om-agent -n 30"
+systemctl is-active --quiet om-agent || die service_not_active "Der Agent startet nicht. Details: journalctl -u om-agent -n 30"
 
 if [ -n "$SERVER_NAME" ]; then
   echo "Verbunden als $SERVER_NAME. Du kannst die App wieder öffnen."

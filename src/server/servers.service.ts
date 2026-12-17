@@ -2,12 +2,14 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Server } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { UpdateServerDto } from "./dto/servers.dto";
+import { ServerChanges } from "./server-changes";
 import { ServerLiveStore } from "./server-live.store";
 
 /** The machines a user monitors. Every query is scoped to that user. Measuring is the agent's job, see `AgentIngestService`. */
 @Injectable()
 export class ServersService {
   constructor(
+    private readonly changes: ServerChanges,
     private readonly prisma: PrismaService,
     private readonly store: ServerLiveStore
   ) {}
@@ -25,7 +27,7 @@ export class ServersService {
   async update(userId: string, id: string, dto: UpdateServerDto): Promise<Server> {
     await this.get(userId, id);
 
-    return this.prisma.server.update({
+    const server = await this.prisma.server.update({
       data: {
         address: dto.address === undefined ? undefined : dto.address?.trim() || null,
         color: dto.color,
@@ -36,6 +38,9 @@ export class ServersService {
       },
       where: { id }
     });
+
+    this.changes.notify(userId);
+    return server;
   }
 
   /** Deletes the server with its backends and history (cascade) and the discoveries the user dismissed for it. */
@@ -47,6 +52,7 @@ export class ServersService {
       this.prisma.server.delete({ where: { id } })
     ]);
     this.store.forget(id);
+    this.changes.notify(userId);
     return { success: true as const };
   }
 
@@ -55,6 +61,7 @@ export class ServersService {
     if (known !== new Set(ids).size) throw new BadRequestException("Die Reihenfolge enthält einen unbekannten Server");
 
     await this.prisma.$transaction(ids.map((id, index) => this.prisma.server.update({ data: { sortOrder: index }, where: { id } })));
+    this.changes.notify(userId);
     return { success: true as const };
   }
 }

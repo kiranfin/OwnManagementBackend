@@ -4,8 +4,9 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AgentCommandsService } from "./agent-commands.service";
 import { AgentIngestService } from "./agent-ingest.service";
 import { agentStateOf } from "./agent-state";
-import { CreateServiceDto, TestServiceDto, UpdateServiceDto } from "./dto/server.dto";
+import { BulkServicesDto, CreateServiceDto, TestServiceDto, UpdateServiceDto } from "./dto/server.dto";
 import { HealthResultDto } from "./dto/agent.dto";
+import { ServerChanges } from "./server-changes";
 import { failingSince, reasonOf, statusOf } from "./service-status";
 import { ServiceView, loadRecentChecks, loadUptime } from "./service-views";
 import { HealthCheckResult, ServiceExpect, ServiceSource } from "./server.types";
@@ -23,6 +24,7 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   private pruneTimer: NodeJS.Timeout | null = null;
 
   constructor(
+    private readonly changes: ServerChanges,
     private readonly commands: AgentCommandsService,
     private readonly ingest: AgentIngestService,
     private readonly prisma: PrismaService
@@ -67,7 +69,32 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     });
 
     await this.checkWhenAgentIsThere(userId, service);
+    this.changes.notify(userId);
     return this.get(userId, service.id);
+  }
+
+  /**
+   * Adds the backends picked after connecting a server, in one go. A URL the server already monitors is skipped, so
+   * choosing the same entry twice does not double it. The first checks run at once but never hold the answer back.
+   */
+  async createMany(userId: string, dto: BulkServicesDto): Promise<ServiceView[]> {
+    await this.requireServer(userId, dto.serverId);
+
+    const known = new Set(await this.knownUrls(dto.serverId));
+    const fresh = dto.items.filter((item, index) => !known.has(item.healthUrl) && dto.items.findIndex((other) => other.healthUrl === item.healthUrl) === index);
+    const last = await this.prisma.monitoredService.findFirst({ orderBy: { sortOrder: "desc" }, where: { server: { userId } } });
+
+    const created = await this.prisma.$transaction(
+      fresh.map((item, index) =>
+        this.prisma.monitoredService.create({
+          data: { healthUrl: item.healthUrl, name: item.name.trim(), serverId: dto.serverId, sortOrder: (last?.sortOrder ?? 0) + index + 1, source: "discovered" }
+        })
+      )
+    );
+
+    await Promise.all(created.map((service) => this.checkWhenAgentIsThere(userId, service)));
+    this.changes.notify(userId);
+    return this.toViews(created);
   }
 
   async update(userId: string, id: string, dto: UpdateServiceDto) {
@@ -89,18 +116,21 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     if (service.enabled && (dto.healthUrl || dto.expect || dto.timeoutMs || dto.enabled || dto.serverId)) {
       await this.checkWhenAgentIsThere(userId, service);
     }
+    this.changes.notify(userId);
     return this.get(userId, id);
   }
 
   async remove(userId: string, id: string) {
     await this.ensureExists(userId, id);
     await this.prisma.monitoredService.delete({ where: { id } });
+    this.changes.notify(userId);
     return { success: true as const };
   }
 
   /** Asks the agent to check now and waits for it (504 when the agent does not answer). */
   async checkNow(userId: string, id: string) {
     await this.runCheck(userId, await this.ensureExists(userId, id));
+    this.changes.notify(userId);
     return this.get(userId, id);
   }
 

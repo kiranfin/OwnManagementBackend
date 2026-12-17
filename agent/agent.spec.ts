@@ -23,13 +23,13 @@ const checkReport = (serviceId: string): CheckReport => ({
   statusCode: 200
 });
 
-function build(report: jest.Mock = jest.fn().mockResolvedValue(answer)) {
+function build(report: jest.Mock = jest.fn().mockResolvedValue(answer), pollCommands: jest.Mock = jest.fn()) {
   const log = jest.fn();
   const scanned: DiscoveredService[] = [{ command: null, directory: null, healthPath: "/health", key: "port:4100", name: "tt", port: 4100, statusCode: 200, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" }];
   const scan = jest.fn().mockResolvedValue(scanned);
   const check = jest.fn().mockResolvedValue([checkReport("svc")]);
   const agent = new Agent(
-    { client: { pollCommands: jest.fn(), report }, dockerHost: undefined, log },
+    { client: { pollCommands, report }, dockerHost: undefined, log },
     { check, readInfo: () => Promise.resolve(info), scan, stats: { read: () => Promise.resolve(stats) } }
   );
 
@@ -76,6 +76,19 @@ describe("Agent", () => {
 
     expect((agent as unknown as { queuedChecks: CheckReport[] }).queuedChecks).toHaveLength(1);
     expect(log).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the scan of the start with a second report at once instead of waiting for the next interval", async () => {
+    jest.useFakeTimers();
+    const { agent, report, scanned } = build(undefined, jest.fn(() => new Promise(() => undefined)));
+
+    void agent.start();
+    await jest.advanceTimersByTimeAsync(1000);
+    jest.useRealTimers();
+
+    expect(report.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect((report.mock.calls[0][0] as AgentReport).discovered).toBeUndefined();
+    expect((report.mock.calls[1][0] as AgentReport).discovered).toEqual(scanned);
   });
 
   it("answers a scan command with the list in the report and an empty result", async () => {

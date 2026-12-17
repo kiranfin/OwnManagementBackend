@@ -6,7 +6,7 @@ import { AgentCommand, AgentCommandsService } from "./agent-commands.service";
 import { AgentIngestService, AgentReportAnswer } from "./agent-ingest.service";
 import { AgentServer, AgentTokenGuard, CurrentAgentServer } from "./agent-token.guard";
 import { AgentReportDto } from "./dto/agent.dto";
-import { EnrollDto } from "./dto/connect.dto";
+import { ConnectProgressDto, EnrollDto } from "./dto/connect.dto";
 import { normalizeConnectCode } from "./connect-code";
 import { EnrollRateLimit } from "./enroll-rate-limit";
 import { publicBaseUrl } from "./public-base-url";
@@ -62,7 +62,16 @@ export class AgentController {
     // Only the normalized code (letters and digits of the alphabet) ever goes into the script, never what the URL said.
     const normalized = normalizeConnectCode(code);
 
-    return (await this.connect.isUsable(normalized)) ? this.bundle.installScript(this.baseUrl(request), normalized) : this.bundle.invalidCodeScript();
+    return (await this.connect.scriptFetched(normalized)) ? this.bundle.installScript(this.baseUrl(request), normalized) : this.bundle.invalidCodeScript();
+  }
+
+  /** The install script says why it stopped, so the app can show it instead of waiting. No login, the code is the proof. */
+  @Post("progress")
+  @HttpCode(200)
+  async progress(@Body() dto: ConnectProgressDto, @Req() request: Request): Promise<{ success: true }> {
+    this.rateLimit.consume(request.ip ?? "unknown");
+    await this.connect.scriptFailed(dto.code, dto.reason);
+    return { success: true };
   }
 
   /** The install script trades the code for this server's token. No login, the code is the proof. */
@@ -70,7 +79,7 @@ export class AgentController {
   @HttpCode(200)
   enroll(@Body() dto: EnrollDto, @Req() request: Request): Promise<EnrollAnswer> {
     this.rateLimit.consume(request.ip ?? "unknown");
-    return this.connect.enroll(dto);
+    return this.connect.enroll(dto, request.ip);
   }
 
   @Get("bundle")

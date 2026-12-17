@@ -1,4 +1,5 @@
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from "class-validator";
+import { Type } from "class-transformer";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
 
 const EXPECT = ["2xx", "200", "json"] as const;
 const URL_OPTIONS = { protocols: ["http", "https"], require_protocol: true, require_tld: false };
@@ -32,6 +33,31 @@ export class CreateServiceDto extends TestServiceDto {
   @IsOptional()
   @IsIn(["manual", "discovered"])
   source?: "manual" | "discovered";
+}
+
+export class BulkServiceItemDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  name!: string;
+
+  @IsUrl(URL_OPTIONS)
+  @MaxLength(500)
+  healthUrl!: string;
+}
+
+/** The backends picked after connecting a server ("n Backends hinzufügen"). */
+export class BulkServicesDto {
+  @IsString()
+  @MaxLength(60)
+  serverId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => BulkServiceItemDto)
+  items!: BulkServiceItemDto[];
 }
 
 export class UpdateServiceDto {

@@ -2,6 +2,7 @@ import { INestApplication } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { PrismaService } from "../src/prisma/prisma.service";
+import { EnrollRateLimit } from "../src/server/enroll-rate-limit";
 import { bearer, createTestApp, registerUser, TestUser } from "./test-app";
 
 const agentReport = (stats: object) => ({ checks: [], info: { cpuCount: 4, hostname: "e2e-host", os: "Debian" }, stats, version: "1.0.0" });
@@ -16,21 +17,25 @@ describe("Server module (e2e)", () => {
 
   const http = () => request(app.getHttpServer());
 
-  const connectCode = async (owner: TestUser, body: object = {}) => (await http().post("/api/server/connect").set(bearer(owner)).send(body).expect(201)).body as ConnectCommand;
+  const connectCode = async (owner: TestUser, body: object = { address: "203.0.113.7", name: "kiranfin" }) =>
+    (await http().post("/api/server/connect").set(bearer(owner)).send(body).expect(201)).body as ConnectCommand;
 
   const enrollWith = (code: string, machineId: string, hostname: string, hints: object = {}) =>
     http().post("/api/agent/enroll").send({ code, hints, info: { hostname }, machineId });
 
-  /** What the install script does on a machine: a fresh command, traded for a token. */
-  const connectServer = async (owner: TestUser, hostname: string, machineId: string = randomUUID(), hints: object = {}) => {
-    const { code } = await connectCode(owner);
-    return (await enrollWith(code, machineId, hostname, hints).expect(200)).body as Enrolled;
+  /** What the user and the install script do: a command for the named server, traded for a token. */
+  const connectServer = async (owner: TestUser, name: string, machineId: string = randomUUID(), hints: object = {}) => {
+    const { code } = await connectCode(owner, { address: "203.0.113.7", name });
+    return (await enrollWith(code, machineId, "ignored-hostname", hints).expect(200)).body as Enrolled;
   };
 
   const servers = async (owner: TestUser) => ((await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body as { servers: ServerEntry[] }).servers;
 
   beforeAll(async () => {
     app = await createTestApp();
+    // Every request comes from loopback, so the per IP limit on the public agent routes would stop the tests that
+    // enroll many servers. The limit itself has its own unit test.
+    jest.spyOn(app.get(EnrollRateLimit), "consume").mockImplementation(() => undefined);
     user = await registerUser(app);
   });
 
@@ -53,7 +58,7 @@ describe("Server module (e2e)", () => {
   });
 
   it("connects a server with one command, takes the agent's report and shows the live values in the overview", async () => {
-    const { code, command, expiresAt } = await connectCode(user);
+    const { code, command, expiresAt } = await connectCode(user, { address: "192.168.1.5", name: "raspberry" });
 
     expect(code).toMatch(/^[2-9A-Z]{4}-[2-9A-Z]{4}$/);
     expect(command).toBe(`curl -fsSL https://om.e2e.test/api/agent/i/${code.replace("-", "")} | sudo bash`);
@@ -67,7 +72,7 @@ describe("Server module (e2e)", () => {
     expect(script.text).not.toContain("__OM_CODE__");
 
     const { name, serverId, token: agentToken } = (
-      await enrollWith(code, "machine-raspberry", "raspberry.local", { address: "192.168.1.5", model: "Raspberry Pi 4 Model B Rev 1.4", vendor: null }).expect(200)
+      await enrollWith(code, "machine-raspberry", "raspberry.local", { model: "Raspberry Pi 4 Model B Rev 1.4", vendor: null }).expect(200)
     ).body as Enrolled;
     const server = (await servers(user)).find((entry) => entry.id === serverId);
 
@@ -189,30 +194,102 @@ describe("Server module (e2e)", () => {
     await request(app.getHttpServer()).post("/api/agent/report").set("Authorization", `Bearer ${first.token}`).send(agentReport({})).expect(401);
   });
 
-  it("shows what a command connected and gives the next servers their own tag and color", async () => {
+  it("walks a command through its stages, shows it as pending until the server enrolls and gives the next servers their own tag and color", async () => {
     const owner = await registerUser(app);
-    const { code, connectId } = await connectCode(owner);
+    const { code, connectId } = await connectCode(owner, { address: "kiranfin.example.invalid", name: "kiranfin" });
+    const stage = async () => (await http().get(`/api/server/connect/${connectId}`).set(bearer(owner)).expect(200)).body as { stage: string; failReason: string | null; addressMatch: unknown; servers: unknown[] };
+    const pending = async () => ((await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body as { pending: { connectId: string; name: string; address: string; stage: string }[] }).pending;
 
-    expect(((await http().get(`/api/server/connect/${connectId}`).set(bearer(owner)).expect(200)).body as { servers: unknown[] }).servers).toEqual([]);
+    expect(await stage()).toMatchObject({ addressMatch: null, failReason: null, servers: [], stage: "open" });
+    expect(await pending()).toEqual([expect.objectContaining({ address: "kiranfin.example.invalid", connectId, name: "kiranfin", stage: "open" })]);
+
+    await http().get(`/api/agent/i/${code.replace("-", "")}`).expect(200);
+    expect((await stage()).stage).toBe("started");
 
     const one = (await enrollWith(code, randomUUID(), "kiranfin").expect(200)).body as Enrolled;
-    const two = (await enrollWith(code, randomUUID(), "kiran-two").expect(200)).body as Enrolled;
-    const status = (await http().get(`/api/server/connect/${connectId}`).set(bearer(owner)).expect(200)).body as { servers: { id: string; name: string }[] };
+    expect(await stage()).toMatchObject({ servers: [{ id: one.serverId, name: "kiranfin" }], stage: "enrolled" });
+    expect(await pending()).toEqual([]);
 
-    expect(status.servers).toEqual([
-      { id: one.serverId, name: "kiranfin" },
-      { id: two.serverId, name: "kiran-two" }
+    await http().post("/api/agent/report").set("Authorization", `Bearer ${one.token}`).send(agentReport({})).expect(200);
+    expect((await stage()).stage).toBe("reporting");
+
+    await enrollWith(code, randomUUID(), "second").expect(410);
+    await connectServer(owner, "kiran-two");
+    expect((await servers(owner)).map((entry) => [entry.name, entry.short, entry.color, entry.address])).toEqual([
+      ["kiranfin", "KI", "blue", "kiranfin.example.invalid"],
+      ["kiran-two", "KIR", "teal", "203.0.113.7"]
     ]);
-    expect((await servers(owner)).map((entry) => [entry.short, entry.color])).toEqual([
-      ["KI", "blue"],
-      ["KIR", "teal"]
-    ]);
+  });
+
+  it("replaces the command of the same name and keeps commands of other names side by side", async () => {
+    const owner = await registerUser(app);
+    const first = await connectCode(owner, { address: "203.0.113.7", name: "Alpha" });
+    const second = await connectCode(owner, { address: "203.0.113.8", name: "alpha" });
+    const other = await connectCode(owner, { address: "203.0.113.9", name: "Beta" });
+
+    await http().get(`/api/server/connect/${first.connectId}`).set(bearer(owner)).expect(404);
+    await enrollWith(first.code, randomUUID(), "x").expect(410);
+
+    const overview = (await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body as { pending: { connectId: string }[] };
+    expect(overview.pending.map((entry) => entry.connectId)).toEqual([second.connectId, other.connectId]);
+  });
+
+  it("checks an address: format, DNS and private networks, without connecting anywhere", async () => {
+    const check = async (address: string) => (await http().post("/api/server/connect/check").set(bearer(user)).send({ address }).expect(200)).body as object;
+
+    expect(await check("203.0.113.7")).toEqual({ found: true, kind: "ipv4", normalized: "203.0.113.7", private: false, resolved: ["203.0.113.7"] });
+    expect(await check("192.168.1.5")).toMatchObject({ found: true, private: true });
+    expect(await check("localhost")).toMatchObject({ found: true, kind: "hostname", private: true });
+    expect(await check("nothing-here.example.invalid")).toMatchObject({ found: false, kind: "hostname", resolved: [] });
+    expect(await check("https://example.com/x")).toMatchObject({ found: false, kind: "invalid" });
+    await http().post("/api/server/connect/check").send({ address: "203.0.113.7" }).expect(401);
+  });
+
+  it("refuses a command without a name or with an address that is no IP or domain", async () => {
+    await http().post("/api/server/connect").set(bearer(user)).send({}).expect(400);
+    await http().post("/api/server/connect").set(bearer(user)).send({ address: "203.0.113.7" }).expect(400);
+    await http().post("/api/server/connect").set(bearer(user)).send({ address: "203.0.113.7", name: "   " }).expect(400);
+    await http().post("/api/server/connect").set(bearer(user)).send({ address: "https://x.de/a", name: "bad" }).expect(400);
+  });
+
+  it("remembers where the install came from when it was not the entered address", async () => {
+    const owner = await registerUser(app);
+    const { code, connectId } = await connectCode(owner, { address: "203.0.113.7", name: "away" });
+
+    await enrollWith(code, randomUUID(), "away").expect(200);
+    const status = (await http().get(`/api/server/connect/${connectId}`).set(bearer(owner)).expect(200)).body as { addressMatch: { matches: boolean; from: string } };
+
+    // supertest connects from loopback, so the address the user entered is not where the request came from.
+    expect(status.addressMatch.matches).toBe(false);
+    expect(status.addressMatch.from).toMatch(/^(127\.0\.0\.1|::1)$/);
+  });
+
+  it("shows a failed install with its reason, lets the same command run again, and ignores reports of a finished one", async () => {
+    const owner = await registerUser(app);
+    const { code, connectId } = await connectCode(owner, { address: "203.0.113.7", name: "broken" });
+    const status = async () => (await http().get(`/api/server/connect/${connectId}`).set(bearer(owner)).expect(200)).body as { stage: string; failReason: string | null };
+
+    await http().post("/api/agent/progress").send({ code: code.replace("-", ""), reason: "no_systemd", stage: "failed" }).expect(200);
+    expect(await status()).toEqual(expect.objectContaining({ failReason: "Kein systemd gefunden", stage: "failed" }));
+    expect(((await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body as { pending: { stage: string }[] }).pending).toEqual([expect.objectContaining({ stage: "failed" })]);
+
+    await http().get(`/api/agent/i/${code.replace("-", "")}`).expect(200);
+    expect(await status()).toEqual({ ...(await status()), failReason: null, stage: "started" });
+
+    await enrollWith(code, randomUUID(), "broken").expect(200);
+    await http().post("/api/agent/progress").send({ code: code.replace("-", ""), reason: "no_root", stage: "failed" }).expect(200);
+    expect((await status()).stage).toBe("enrolled");
+
+    await http().post("/api/agent/progress").send({ code: "ZZZZZZZZ", reason: "no_root", stage: "failed" }).expect(200);
+    await http().post("/api/agent/progress").send({ code: "ZZZZZZZZ", reason: "no_root", stage: "open" }).expect(400);
+    await http().post("/api/agent/progress").send({ code: "ZZZZZZZZ", reason: "x".repeat(201), stage: "failed" }).expect(400);
   });
 
   it("refuses an expired command with 410 and a new command replaces the old one", async () => {
     const owner = await registerUser(app);
     const old = await connectCode(owner);
     const fresh = await connectCode(owner);
+    await http().get(`/api/server/connect/${fresh.connectId}`).set(bearer(owner)).expect(200);
 
     await enrollWith(old.code, randomUUID(), "stale").expect(410);
     await http().get(`/api/server/connect/${old.connectId}`).set(bearer(owner)).expect(404);
@@ -240,8 +317,31 @@ describe("Server module (e2e)", () => {
 
     await http().get(`/api/server/connect/${connectId}`).set(bearer(other)).expect(404);
     await http().post("/api/server/connect").set(bearer(other)).send({ serverId }).expect(404);
-    await http().post("/api/server/connect").send({}).expect(401);
+    await http().post("/api/server/connect").send({ address: "203.0.113.7", name: "x" }).expect(401);
+    expect(((await http().get("/api/server/overview").set(bearer(other)).expect(200)).body as { pending: unknown[] }).pending).toEqual([]);
     expect(await servers(other)).toEqual([]);
+  });
+
+  it("adds the picked backends of a server in one call, skips ones it already monitors and refuses other accounts", async () => {
+    const owner = await registerUser(app);
+    const stranger = await registerUser(app);
+    const { serverId } = await connectServer(owner, "bulk");
+    const bulk = (who: TestUser, items: object[]) => http().post("/api/server/services/bulk").set(bearer(who)).send({ items, serverId });
+
+    const created = (await bulk(owner, [{ healthUrl: "http://localhost:4100/health", name: "TT Tracker" }, { healthUrl: "http://localhost:4200/health", name: "Todos" }]).expect(201)).body as { name: string; source: string; serverId: string }[];
+    expect(created.map((entry) => [entry.name, entry.source, entry.serverId])).toEqual([
+      ["TT Tracker", "discovered", serverId],
+      ["Todos", "discovered", serverId]
+    ]);
+
+    const again = (await bulk(owner, [{ healthUrl: "http://localhost:4100/health", name: "TT Tracker" }, { healthUrl: "http://localhost:4300/health", name: "New" }]).expect(201)).body as { name: string }[];
+    expect(again.map((entry) => entry.name)).toEqual(["New"]);
+
+    await bulk(owner, []).expect(400);
+    await bulk(owner, Array.from({ length: 21 }, (_, index) => ({ healthUrl: `http://localhost:${5000 + index}/health`, name: `n${index}` }))).expect(400);
+    await bulk(owner, [{ healthUrl: "ftp://localhost/x", name: "bad" }]).expect(400);
+    await bulk(stranger, [{ healthUrl: "http://localhost:4400/health", name: "Planted" }]).expect(404);
+    expect(((await http().get("/api/server/services").set(bearer(owner)).expect(200)).body as unknown[]).length).toBe(3);
   });
 
   it("removes a server with its backends", async () => {
