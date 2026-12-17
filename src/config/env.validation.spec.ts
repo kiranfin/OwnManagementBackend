@@ -27,9 +27,15 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...base, PORT: "abc" })).toThrow("PORT");
   });
 
-  it("strips the trailing slash of PUBLIC_BASE_URL and rejects a path", () => {
+  it("strips the trailing slash of PUBLIC_BASE_URL and keeps a prefix the reverse proxy serves the backend under", () => {
     expect(validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/" }).PUBLIC_BASE_URL).toBe("https://api.example.com");
-    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/api" })).toThrow("PUBLIC_BASE_URL");
+    expect(validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com/ownmanagement/" }).PUBLIC_BASE_URL).toBe("https://example.com/ownmanagement");
+  });
+
+  it("rejects a PUBLIC_BASE_URL with a query, a fragment or no host", () => {
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com?x=1" })).toThrow("PUBLIC_BASE_URL");
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com/app#top" })).toThrow("PUBLIC_BASE_URL");
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "example.com" })).toThrow("PUBLIC_BASE_URL");
   });
 
   it("defaults APP_TIME_ZONE to Europe/Berlin and rejects an unknown zone", () => {

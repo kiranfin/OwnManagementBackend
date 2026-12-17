@@ -44,8 +44,8 @@ export function validateEnv(config: EnvInput): AppEnv {
 
   const publicBaseUrl = config.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || undefined;
 
-  if (publicBaseUrl !== undefined && !/^https?:\/\/[^\s/]+$/i.test(publicBaseUrl)) {
-    throw new Error("PUBLIC_BASE_URL must look like https://example.com, without a path");
+  if (publicBaseUrl !== undefined && !/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(publicBaseUrl)) {
+    throw new Error("PUBLIC_BASE_URL must look like https://example.com or https://example.com/prefix, without /api, a query or a fragment");
   }
 
   const appTimeZone = config.APP_TIME_ZONE?.trim() || DEFAULT_TIME_ZONE;
