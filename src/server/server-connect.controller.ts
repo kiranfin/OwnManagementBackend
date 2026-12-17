@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, UseGuards } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Request } from "express";
 import { AuthenticatedUser } from "../auth/types/authenticated-user.type";
@@ -34,5 +34,12 @@ export class ServerConnectController {
   @Get(":connectId")
   status(@CurrentUser() user: AuthenticatedUser, @Param("connectId") connectId: string): Promise<ConnectStatus> {
     return this.connect.status(user.id, connectId);
+  }
+
+  /** "Verbindung abbrechen": the command stops working and its waiting row disappears. */
+  @Delete(":connectId")
+  @HttpCode(204)
+  cancel(@CurrentUser() user: AuthenticatedUser, @Param("connectId") connectId: string): Promise<void> {
+    return this.connect.cancel(user.id, connectId);
   }
 }

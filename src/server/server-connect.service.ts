@@ -15,6 +15,8 @@ const CODE_MINUTES = 60;
 const CODE_MAX_USES = 1;
 /** The source IPs of recent installs are kept in memory only, this many at most. */
 const MAX_REMEMBERED_MATCHES = 200;
+/** A command can be withdrawn until its server exists. */
+const CANCELLABLE_STAGES: ConnectStage[] = ["open", "started", "failed"];
 const EXPIRED_MESSAGE = "Der Befehl ist abgelaufen, hol dir in der App einen neuen";
 
 export type ConnectCommand = { connectId: string; code: string; command: string; expiresAt: string };
@@ -71,6 +73,8 @@ export class ServerConnectService {
       })
     ]);
 
+    this.changes.notify(userId);
+
     return { code: formatConnectCode(code), command: connectCommand(baseUrl, code), connectId: created.id, expiresAt: expiresAt.toISOString() };
   }
 
@@ -106,6 +110,21 @@ export class ServerConnectService {
       servers: code.enrolled,
       stage: code.stage as ConnectStage
     };
+  }
+
+  /**
+   * Withdraws a command that did not connect anything yet. The row disappears from the overview at once; a script that
+   * runs later gets the usual "expired or unknown" answer. Once a server exists it has to be removed as a server.
+   */
+  async cancel(userId: string, connectId: string): Promise<void> {
+    const code = await this.prisma.serverConnectCode.findFirst({ select: { stage: true }, where: { id: connectId, userId } });
+    if (!code) throw new NotFoundException("Befehl nicht gefunden");
+
+    const deleted = await this.prisma.serverConnectCode.deleteMany({ where: { id: connectId, stage: { in: CANCELLABLE_STAGES }, userId } });
+    if (deleted.count === 0) throw new ConflictException("Der Server ist schon verbunden, entferne ihn als Server");
+
+    this.matches.delete(connectId);
+    this.changes.notify(userId);
   }
 
   /** The commands of the user that no server used yet, newest last. They show as "wartet auf Verbindung". */

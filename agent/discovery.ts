@@ -1,16 +1,18 @@
-import { basename } from "node:path";
 import { listContainers } from "./docker-client";
 import { findProcessesForInodes, listListeningSockets } from "./proc-net";
+import { nameFromHealthBody, pickServiceName } from "./service-name";
 import { DiscoveredService } from "./types";
 
 const PROBE_TIMEOUT_MS = 1500;
 const MAX_PORTS = 40;
+/** Enough for a JSON health answer or the head of an HTML page, where the title is. */
+const MAX_BODY_BYTES = 4096;
 /** Tried in this order, the first 2xx wins. */
 const HEALTH_PATHS = ["/api/health", "/health", "/healthz", "/status", "/"];
 /** Never HTTP backends worth monitoring: ssh, mail, dns, web server, databases, caches. */
 const SKIP_PORTS = new Set([22, 25, 53, 80, 443, 3306, 5432, 5433, 6379, 11211, 27017]);
 
-type Probe = { isHttp: boolean; healthPath: string | null; statusCode: number | null };
+type Probe = { isHttp: boolean; healthPath: string | null; statusCode: number | null; bodyName: string | null };
 
 /**
  * Finds HTTP services on this machine. The backend leaves out what is monitored or dismissed already.
@@ -36,17 +38,24 @@ async function scanProcesses(): Promise<DiscoveredService[]> {
       if (!probe.isHttp) return null;
 
       const process = processes.get(socket.inode);
-      const name =
-        process?.packageName?.replace(/^@[^/]+\//, "") ??
-        (process?.directory && process.directory !== "/" ? basename(process.directory) : null) ??
-        `Dienst auf Port ${socket.port}`;
+      const picked = pickServiceName(
+        [
+          { source: "package", value: process?.packageName },
+          { source: "env", value: process?.environName },
+          { source: "systemd", value: process?.unitName },
+          { source: "health", value: probe.bodyName },
+          { source: "path", value: process?.pathName }
+        ],
+        socket.port
+      );
 
       return {
         command: process?.command ?? null,
         directory: process?.directory ?? null,
         healthPath: probe.healthPath,
         key: `port:${socket.port}`,
-        name,
+        name: picked.name,
+        nameSource: picked.nameSource,
         port: socket.port,
         statusCode: probe.statusCode,
         suggestedUrl: `http://127.0.0.1:${socket.port}${probe.healthPath ?? "/"}`,
@@ -83,6 +92,7 @@ async function scanDocker(dockerHost: string | undefined): Promise<DiscoveredSer
       healthPath,
       key: `docker:${containerName}`,
       name: container.Labels?.["ownmanagement.name"] ?? containerName,
+      nameSource: "docker",
       port,
       statusCode: probe.statusCode,
       suggestedUrl: `http://127.0.0.1:${port}${healthPath ?? "/"}`,
@@ -102,7 +112,7 @@ async function probePort(port: number): Promise<Probe> {
 
     if (result.statusCode === null) {
       // Not HTTP at all (or nothing answering), no point in trying more paths.
-      if (!isHttp) return { healthPath: null, isHttp: false, statusCode: null };
+      if (!isHttp) return { bodyName: null, healthPath: null, isHttp: false, statusCode: null };
       continue;
     }
 
@@ -111,7 +121,7 @@ async function probePort(port: number): Promise<Probe> {
     if (result.healthPath) return result;
   }
 
-  return { healthPath: null, isHttp, statusCode: firstStatus };
+  return { bodyName: null, healthPath: null, isHttp, statusCode: firstStatus };
 }
 
 async function probePath(port: number, path: string): Promise<Probe> {
@@ -120,11 +130,27 @@ async function probePath(port: number, path: string): Promise<Probe> {
       redirect: "manual",
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
     });
-    await response.body?.cancel();
     const ok = response.status >= 200 && response.status < 300;
+    const bodyName = ok ? nameFromHealthBody(await readBodyStart(response)) : null;
+    if (!ok) await response.body?.cancel();
 
-    return { healthPath: ok ? path : null, isHttp: true, statusCode: response.status };
+    return { bodyName, healthPath: ok ? path : null, isHttp: true, statusCode: response.status };
   } catch {
-    return { healthPath: null, isHttp: false, statusCode: null };
+    return { bodyName: null, healthPath: null, isHttp: false, statusCode: null };
   }
+}
+
+/** Reads the first bytes of an answer and drops the rest, a health answer can be a large page. Leaving the loop cancels the stream. */
+async function readBodyStart(response: Response): Promise<string> {
+  const body = response.body as unknown as AsyncIterable<Uint8Array> | null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+
+  for await (const chunk of body ?? []) {
+    chunks.push(chunk);
+    size += chunk.length;
+    if (size >= MAX_BODY_BYTES) break;
+  }
+
+  return Buffer.concat(chunks).subarray(0, MAX_BODY_BYTES).toString("utf8");
 }

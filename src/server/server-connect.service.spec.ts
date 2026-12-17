@@ -87,10 +87,11 @@ describe("ServerConnectService", () => {
 
   describe("createCode", () => {
     it("makes a one hour single use command for the entered name and address and replaces the one with the same name", async () => {
-      const { prisma, service } = build();
+      const { changed, prisma, service } = build();
 
       const answer = await service.createCode("u1", BASE_URL, { address: " 203.0.113.7 ", name: " kiranfin " });
 
+      expect(changed).toHaveBeenCalledWith("u1");
       expect(prisma.serverConnectCode.deleteMany).toHaveBeenCalledWith({ where: { name: { equals: "kiranfin", mode: "insensitive" }, serverId: null, userId: "u1" } });
       expect(prisma.serverConnectCode.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -166,6 +167,37 @@ describe("ServerConnectService", () => {
       expect(prisma.serverConnectCode.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { expiresAt: { gt: NOW }, serverId: null, stage: { in: ["open", "started", "failed"] }, userId: "u1" } })
       );
+    });
+  });
+
+  describe("cancel", () => {
+    it.each(["open", "started"])("deletes a %s command of the user and tells the overview", async (stage) => {
+      const { changed, prisma, service } = build();
+      prisma.serverConnectCode.findFirst.mockResolvedValue({ stage });
+
+      await service.cancel("u1", "c1");
+
+      expect(prisma.serverConnectCode.deleteMany).toHaveBeenCalledWith({ where: { id: "c1", stage: { in: ["open", "started", "failed"] }, userId: "u1" } });
+      expect(changed).toHaveBeenCalledWith("u1");
+    });
+
+    it("refuses a command whose server exists already", async () => {
+      const { changed, prisma, service } = build();
+      prisma.serverConnectCode.findFirst.mockResolvedValue({ stage: "enrolled" });
+      prisma.serverConnectCode.deleteMany.mockResolvedValue({ count: 0 });
+
+      await expect(service.cancel("u1", "c1")).rejects.toThrow(ConflictException);
+      expect(changed).not.toHaveBeenCalled();
+    });
+
+    it("answers 404 for the command of someone else", async () => {
+      const { changed, prisma, service } = build();
+      prisma.serverConnectCode.findFirst.mockResolvedValue(null);
+
+      await expect(service.cancel("u2", "c1")).rejects.toThrow(NotFoundException);
+      expect(prisma.serverConnectCode.findFirst).toHaveBeenCalledWith({ select: { stage: true }, where: { id: "c1", userId: "u2" } });
+      expect(prisma.serverConnectCode.deleteMany).not.toHaveBeenCalled();
+      expect(changed).not.toHaveBeenCalled();
     });
   });
 

@@ -16,6 +16,7 @@ import {
 } from "class-validator";
 
 const REASONS = ["process_missing", "timeout", "refused", "http_status", "unexpected_body", "error"] as const;
+const NAME_SOURCES = ["docker", "package", "env", "systemd", "health", "path", "port"] as const;
 const MAX_CHECKS_PER_REPORT = 100;
 const MAX_RESULTS_PER_REPORT = 20;
 /** Byte counts stay far below this, it only keeps nonsense out. */
@@ -88,6 +89,8 @@ export class DiscoveredReportDto {
   @IsString() @MaxLength(120) key!: string;
   @IsIn(["process", "docker"]) via!: "process" | "docker";
   @IsString() @MaxLength(120) name!: string;
+  /** Missing from agents older than 1.3.0. */
+  @IsOptional() @IsIn(NAME_SOURCES) nameSource?: (typeof NAME_SOURCES)[number];
   @IsInt() @Min(1) @Max(65535) port!: number;
   @IsOptional() @IsString() @MaxLength(300) command?: string | null;
   @IsOptional() @IsString() @MaxLength(300) directory?: string | null;

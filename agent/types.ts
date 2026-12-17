@@ -31,11 +31,15 @@ export type CheckReport = Omit<HealthCheckResult, "bodyPreview"> & { serviceId: 
 /** The answer to a command: a check result for `test` and `check`, nothing for `discover`. */
 export type CommandResult = { commandId: string; result: HealthCheckResult | null };
 
+/** Where the name of a found service came from, "port" means nothing better than "Dienst auf Port N" was found. */
+export type NameSource = "docker" | "package" | "env" | "systemd" | "health" | "path" | "port";
+
 export type DiscoveredService = {
   /** "port:4100" or "docker:<container>", the backend adds the server id. */
   key: string;
   via: "process" | "docker";
   name: string;
+  nameSource: NameSource;
   port: number;
   command: string | null;
   directory: string | null;

@@ -11,7 +11,7 @@ import { ServerConnectService } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 import { MinuteAverage, NetDelta, liveOf, netDelta, valuesOf } from "./server-samples";
 import { dayKey } from "./uptime-days";
-import { DiscoveredService, ServiceExpect } from "./server.types";
+import { DiscoveredService, NameSource, ServiceExpect } from "./server.types";
 
 /** Agents ask for checks and scans on these schedules, the backend decides so the agent needs no settings. */
 const CHECK_EVERY_SECONDS = 60;
@@ -19,6 +19,7 @@ const DISCOVER_EVERY_SECONDS = 120;
 /** A check older than this is a leftover from a long outage, it would only distort today's numbers. */
 const MAX_CHECK_AGE_MS = 60 * 60 * 1000;
 const MAX_CHECK_FUTURE_MS = 60 * 1000;
+const PORT_NAME_PREFIX = "Dienst auf Port";
 
 export type AgentReportAnswer = {
   services: { id: string; healthUrl: string; expect: ServiceExpect; timeoutMs: number }[];
@@ -189,9 +190,15 @@ function toDiscovered(serverId: string, entry: DiscoveredReportDto): DiscoveredS
     healthPath: entry.healthPath ?? null,
     key: `${serverId}:${entry.key}`,
     name: entry.name,
+    nameSource: entry.nameSource ?? guessNameSource(entry.name),
     port: entry.port,
     statusCode: entry.statusCode ?? null,
     suggestedUrl: entry.suggestedUrl,
     via: entry.via
   };
+}
+
+/** Agents before 1.3.0 send no source: their port fallback is the only name that is not a real one. */
+function guessNameSource(name: string): NameSource {
+  return name.startsWith(PORT_NAME_PREFIX) ? "port" : "path";
 }

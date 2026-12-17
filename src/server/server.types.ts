@@ -22,12 +22,16 @@ export type HealthCheckResult = {
   bodyPreview: string | null;
 };
 
+/** Where the name of a found service came from, "port" means no real name was found. Copy of `agent/types.ts`. */
+export type NameSource = "docker" | "package" | "env" | "systemd" | "health" | "path" | "port";
+
 /** A backend the agent found on its machine. `key` carries the server id, so "Ignorieren" is per server. */
 export type DiscoveredService = {
   /** Stable id for "Ignorieren": "<serverId>:port:4100" or "<serverId>:docker:<container>". */
   key: string;
   via: "process" | "docker";
   name: string;
+  nameSource: NameSource;
   port: number;
   command: string | null;
   directory: string | null;

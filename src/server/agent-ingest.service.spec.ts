@@ -146,6 +146,16 @@ describe("AgentIngestService", () => {
     await service.handleReport(server, report({ discovered: [scan], results: [{ commandId: "c1", result: { ok: true, slow: false } }] }));
 
     expect(commands.complete).toHaveBeenCalledWith("s1", "c1", { ok: true, slow: false });
-    expect(store.getScan("s1")?.[0]).toMatchObject({ key: "s1:port:4100", name: "tt", port: 4100 });
+    expect(store.getScan("s1")?.[0]).toMatchObject({ key: "s1:port:4100", name: "tt", nameSource: "path", port: 4100 });
+  });
+
+  it("keeps the name source of a new agent and marks the port fallback of an old one", async () => {
+    const { service, store } = build();
+    const scan = { key: "port:4100", name: "TT Tracker", nameSource: "systemd" as const, port: 4100, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" as const };
+    const old = { key: "port:4200", name: "Dienst auf Port 4200", port: 4200, suggestedUrl: "http://127.0.0.1:4200/", via: "process" as const };
+
+    await service.handleReport(server, report({ discovered: [scan, old] }));
+
+    expect(store.getScan("s1")?.map((entry) => entry.nameSource)).toEqual(["systemd", "port"]);
   });
 });

@@ -25,7 +25,7 @@ const checkReport = (serviceId: string): CheckReport => ({
 
 function build(report: jest.Mock = jest.fn().mockResolvedValue(answer), pollCommands: jest.Mock = jest.fn()) {
   const log = jest.fn();
-  const scanned: DiscoveredService[] = [{ command: null, directory: null, healthPath: "/health", key: "port:4100", name: "tt", port: 4100, statusCode: 200, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" }];
+  const scanned: DiscoveredService[] = [{ command: null, directory: null, healthPath: "/health", key: "port:4100", name: "tt", nameSource: "path", port: 4100, statusCode: 200, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" }];
   const scan = jest.fn().mockResolvedValue(scanned);
   const check = jest.fn().mockResolvedValue([checkReport("svc")]);
   const agent = new Agent(
