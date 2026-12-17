@@ -28,6 +28,15 @@ describe("loadSettings", () => {
     });
   });
 
+  it("keeps a path prefix of a reverse proxy", () => {
+    expect(loadSettings(fileWith("OM_URL=https://om.example.com/ownmanagement/\nOM_TOKEN=secret\n")).url).toBe("https://om.example.com/ownmanagement");
+  });
+
+  it("rejects an address with a query or a fragment", () => {
+    expect(() => loadSettings(fileWith("OM_URL=https://om.example.com/?x=1\nOM_TOKEN=secret\n"))).toThrow("OM_URL");
+    expect(() => loadSettings(fileWith("OM_URL=https://om.example.com/app#top\nOM_TOKEN=secret\n"))).toThrow("OM_URL");
+  });
+
   it("fails with a message that names the problem, and never repeats the token", () => {
     expect(() => loadSettings(fileWith("OM_TOKEN=secret\n"))).toThrow("OM_URL");
     expect(() => loadSettings(fileWith("OM_URL=https://om.example.com\n"))).toThrow("OM_TOKEN is missing");

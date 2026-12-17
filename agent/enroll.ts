@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { hostname, platform } from "node:os";
 import { BackendError, enrollWithBackend } from "./client";
-import { parseEnvFile, settingsPath } from "./config";
+import { BACKEND_URL_PATTERN, parseEnvFile, settingsPath } from "./config";
 import { readHostInfo } from "./stats";
 import { EnrollAnswer, EnrollHints } from "./types";
 
@@ -72,7 +72,7 @@ export async function runEnroll(args: string[]): Promise<void> {
   const [rawUrl, code] = args;
   const url = rawUrl?.replace(/\/+$/, "");
 
-  if (!url || !/^https?:\/\/[^\s/]+$/i.test(url) || !code) {
+  if (!url || !BACKEND_URL_PATTERN.test(url) || !code) {
     console.error("om-agent: usage: node index.js enroll <https://address> <code>");
     process.exit(2);
   }
