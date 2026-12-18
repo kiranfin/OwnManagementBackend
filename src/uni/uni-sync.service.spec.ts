@@ -40,6 +40,9 @@ function setup(fetched: string | Error, settings = { autoAssign: true, pushNewDe
   return { prisma, push, service };
 }
 
+/** Lets background work (pushes) finish, they no longer hold the sync back. */
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
 const lastUpdate = (prisma: { uniFeed: { update: jest.Mock } }) => (prisma.uniFeed.update.mock.calls.at(-1) as [{ data: Record<string, unknown> }])[0].data;
 
 describe("UniSyncService", () => {
@@ -89,6 +92,7 @@ describe("UniSyncService", () => {
     ]);
 
     await service.syncFeed(feed({ lastEventCount: null }), NOW);
+    await settled();
 
     expect(push.sendToUsers).toHaveBeenCalledTimes(1);
     expect(push.sendToUsers).toHaveBeenCalledWith(["user-1"], expect.objectContaining({ body: "Blatt 6, So 23:59", title: "Neue Abgabe" }));
@@ -107,12 +111,14 @@ describe("UniSyncService", () => {
     const { prisma, push, service } = setup(new UniFeedError("Der Kalender ist nicht erreichbar"));
 
     await service.syncFeed(feed({ failingSince: new Date(NOW.getTime() - 25 * HOUR_MS) }), NOW);
+    await settled();
 
     expect(push.sendToUsers).toHaveBeenCalledWith(["user-1"], expect.objectContaining({ body: "ILIAS ist seit gestern nicht erreichbar" }));
     expect(lastUpdate(prisma)).toEqual({ failurePushedAt: NOW });
 
     push.sendToUsers.mockClear();
     await service.syncFeed(feed({ failingSince: new Date(NOW.getTime() - 25 * HOUR_MS), failurePushedAt: NOW }), NOW);
+    await settled();
     expect(push.sendToUsers).not.toHaveBeenCalled();
   });
 
@@ -122,5 +128,43 @@ describe("UniSyncService", () => {
     await service.syncFeed(feed(), NOW);
 
     expect(push.sendToUsers).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for a push to the phone before it answers", async () => {
+    const { prisma, push, service } = setup(EMPTY_CALENDAR);
+    prisma.$transaction.mockResolvedValue([{ courseId: null, dueAt: new Date("2026-12-20T22:59:00Z"), objectKey: "exc:1", title: "Blatt 6", uid: "1" }]);
+    push.sendToUsers.mockReturnValue(new Promise(() => undefined));
+
+    await expect(service.syncFeed(feed({ lastEventCount: null }), NOW)).resolves.toMatchObject({ error: null, newDeadlines: 1 });
+  });
+
+  it("downloads the feeds of a user side by side and still writes C@MPUS first", async () => {
+    const downloads: string[] = [];
+    const finish: Record<string, () => void> = {};
+    const prisma = { $transaction: jest.fn(() => Promise.resolve([])), uniCourse: { findMany: jest.fn() }, uniFeed: { findMany: jest.fn(), update: jest.fn() } };
+    prisma.uniFeed.findMany.mockResolvedValue([feed({ id: "campus", source: "CAMPUS", url: "https://campus.uni-stuttgart.de/a" }), feed({ id: "ilias", source: "ILIAS" })]);
+    const client = {
+      fetch: jest.fn((url: string) => {
+        downloads.push(url);
+        return new Promise<string>((resolve) => (finish[url] = () => resolve(EMPTY_CALENDAR)));
+      })
+    };
+    const service = new UniSyncService(
+      prisma as unknown as PrismaService,
+      client as unknown as UniFeedClient,
+      { sendToUsers: jest.fn() } as unknown as PushService,
+      { get: jest.fn(() => Promise.resolve({ autoAssign: true, pushNewDeadline: false, pushSyncProblem: false, reminder: "OFF" })) } as unknown as UniSettingsService
+    );
+
+    const run = service.syncUser("user-1", undefined, NOW);
+    await settled();
+
+    // Both downloads are under way before the first one has finished.
+    expect(downloads).toHaveLength(2);
+
+    Object.values(finish).forEach((done) => done());
+    const results = await run;
+
+    expect(results.map((result) => result.source)).toEqual(["CAMPUS", "ILIAS"]);
   });
 });
