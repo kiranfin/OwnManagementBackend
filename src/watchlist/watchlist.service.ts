@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
+import { normalizeGenres } from "./normalize-genres";
 import { assertSourceMatchesType } from "./sync/external-id";
 import { watchItemInclude } from "./watch-item-include";
 import { ImportWatchItemsDto } from "./dto/import-watch-items.dto";
@@ -380,21 +381,6 @@ export class WatchlistService {
 }
 
 const COVER_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-
-/** Trims genre names, drops empty ones and duplicates (ignoring case). */
-function normalizeGenres(genres: string[] | undefined) {
-  const seen = new Set<string>();
-  const result: string[] = [];
-
-  for (const genre of genres ?? []) {
-    const name = genre.trim();
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    result.push(name);
-  }
-
-  return result;
-}
 
 /** Older imports wrote the genres into the notes ("Genres: Romance, Drama"). Removes that line. */
 function withoutGenreLine(notes: string | null) {

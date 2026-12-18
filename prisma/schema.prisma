@@ -48,6 +48,7 @@ model User {
   uniEvents                UniEvent[]
   iliasLinks               IliasLink[]
   servers                  Server[]
+  avatar                   UserAvatar?
   serverConnectCodes       ServerConnectCode[]
 }
 
@@ -580,6 +581,16 @@ model WatchItem {
   @@index([userId, mediaType])
   @@index([userId, releaseDate])
   @@index([autoSync, status])
+}
+
+/// Profile picture of a user, kept in the database like the watchlist covers. Only the user and the household members may read it.
+model UserAvatar {
+  userId    String   @id
+  mimeType  String
+  data      Bytes
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 /// Uploaded cover image of an entry, kept in the database so no extra file storage is needed.

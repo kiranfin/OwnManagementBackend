@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Patch, Post, UseGuards } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Patch, Post, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { AuthService } from "./auth.service";
+import { AVATAR_MAX_BYTES, AvatarService } from "./avatar.service";
 import { LoginDto } from "./dto/login.dto";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
@@ -10,7 +12,10 @@ import { AuthenticatedUser } from "./types/authenticated-user.type";
 
 @Controller("auth")
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly avatarService: AvatarService
+  ) {}
 
   @Post("register")
   register(@Body() dto: RegisterDto) {
@@ -36,6 +41,22 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Get("me")
   me(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.me(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post("me/avatar")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: AVATAR_MAX_BYTES } }))
+  async setAvatar(@CurrentUser() user: AuthenticatedUser, @UploadedFile() file: Express.Multer.File | undefined) {
+    if (!file) throw new BadRequestException("Es wurde keine Datei hochgeladen");
+    await this.avatarService.set(user.id, file);
+    return this.authService.me(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Delete("me/avatar")
+  async removeAvatar(@CurrentUser() user: AuthenticatedUser) {
+    await this.avatarService.remove(user.id);
     return this.authService.me(user.id);
   }
 

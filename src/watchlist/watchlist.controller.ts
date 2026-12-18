@@ -87,7 +87,7 @@ export class WatchlistController {
 
   @Post(":id/link")
   linkItem(@CurrentUser() user: AuthenticatedUser, @Param("id") id: string, @Body() dto: LinkWatchItemDto) {
-    return this.syncService.link(user.id, id, dto.externalId);
+    return this.syncService.link(user.id, id, dto);
   }
 
   @Post(":id/sync")

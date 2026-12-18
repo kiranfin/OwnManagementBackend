@@ -8,7 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { HouseholdRole, Prisma } from "@prisma/client";
 import type { AppEnv } from "../config/env.validation";
-import { displayNameOf, personSelect } from "../common/person";
+import { avatarUrlOf, displayNameOf, personSelect } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
 import { SharedEventsService } from "../push/shared-events.service";
 import { AttemptLimiter } from "./attempt-limiter";
@@ -185,6 +185,7 @@ export class HouseholdsService {
     return {
       id: household.id,
       members: household.members.map((member) => ({
+        avatarUrl: avatarUrlOf(member.userId, member.user.avatar),
         displayName: displayNameOf(member.user),
         email: member.user.email,
         id: member.userId,
