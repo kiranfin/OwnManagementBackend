@@ -140,7 +140,7 @@ GET /api/weather/forecast?latitude=48.7758&longitude=9.1829&forecastHours=48
 GET /api/weather/locations/search?query=Stuttgart
 ```
 
-Weather endpoints require an access token. The backend proxies Open-Meteo and normalizes current conditions, hourly forecasts, daily summaries, UV index, precipitation, wind, and weather labels so the app never talks to the external weather provider directly.
+Weather endpoints require an access token. The backend proxies Open-Meteo and normalizes current conditions, hourly forecasts, daily summaries, UV index, precipitation, wind, and weather labels so the app never talks to the external weather provider directly. Forecasts are cached in memory for 10 minutes per place (coordinates rounded to two decimals) and forecast length.
 
 ## Household
 

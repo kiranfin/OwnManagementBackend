@@ -1,5 +1,6 @@
 import { BadGatewayException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, TransitConnection } from "@prisma/client";
+import { TtlCache } from "../common/ttl-cache";
 import { PrismaService } from "../prisma/prisma.service";
 import { CreateTransitConnectionDto } from "./dto/create-transit-connection.dto";
 import { CreateTransitPlaceDto } from "./dto/create-transit-place.dto";
@@ -9,8 +10,17 @@ import { UpdateTransitConnectionDto } from "./dto/update-transit-connection.dto"
 import { UpdateTransitPlaceDto } from "./dto/update-transit-place.dto";
 import { searchEfaStops } from "./efa-stop.client";
 import { fetchTrip, findJourney, findNextJourney, mapJourney, nextBerlinDayStart } from "./efa-trip.client";
+/** The app polls departures about once a minute, so a minute and a bit of the same answer costs nothing in accuracy. */
+const JOURNEY_TTL_MS = 45_000;
+const JOURNEY_CACHE_SIZE = 200;
+
+type MappedJourney = ReturnType<typeof mapJourney>;
+
 @Injectable()
 export class TransitService {
+  /** The next journey per connection (origin and destination), shared by every user who has the same one. */
+  private readonly journeys = new TtlCache<MappedJourney>(JOURNEY_TTL_MS, JOURNEY_CACHE_SIZE);
+
   constructor(private readonly prisma: PrismaService) {}
 
   findPlaces(userId: string) {
@@ -153,19 +163,26 @@ export class TransitService {
     }
   }
 
-  private async getNextJourney(connection: TransitConnection) {
-    const firstAttempt = await fetchTrip(connection);
-    const firstJourney = findNextJourney(firstAttempt);
+  private getNextJourney(connection: TransitConnection) {
+    return this.journeys.get(`${connection.originId}>${connection.destinationId}`, () => this.loadNextJourney(connection));
+  }
 
-    if (firstJourney) {
-      return mapJourney(firstJourney);
-    }
+  /**
+   * The next journey of today, else the first one of tomorrow. Both requests start together, so the worst case is one
+   * EFA timeout (9 s) and stays below the 10 s the app waits, instead of two in a row.
+   */
+  private async loadNextJourney(connection: TransitConnection) {
+    const [first, fallback] = await Promise.allSettled([fetchTrip(connection), fetchTrip(connection, nextBerlinDayStart())]);
+    if (first.status === "rejected") throw first.reason;
 
-    const fallbackAttempt = await fetchTrip(connection, nextBerlinDayStart());
-    const fallbackJourney = findJourney(fallbackAttempt);
+    const firstJourney = findNextJourney(first.value);
+    if (firstJourney) return mapJourney(firstJourney);
+    if (fallback.status === "rejected") throw fallback.reason;
+
+    const fallbackJourney = findJourney(fallback.value);
 
     if (!fallbackJourney) {
-      const providerError = fallbackAttempt.systemMessages?.find((message) => message.type === "error");
+      const providerError = fallback.value.systemMessages?.find((message) => message.type === "error");
       throw new BadGatewayException(providerError?.text || "Keine VVS-Verbindung gefunden.");
     }
 

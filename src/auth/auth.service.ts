@@ -6,6 +6,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
+import { hashRefreshToken, matchesRefreshToken } from "./refresh-token-hash";
 import { AuthenticatedUser } from "./types/authenticated-user.type";
 import { JwtPayload } from "./types/jwt-payload.type";
 
@@ -77,7 +78,7 @@ export class AuthService {
       throw new UnauthorizedException("Invalid refresh token");
     }
 
-    const tokenMatches = await compare(refreshToken, user.refreshTokenHash);
+    const tokenMatches = await matchesRefreshToken(refreshToken, user.refreshTokenHash);
 
     if (!tokenMatches) {
       throw new UnauthorizedException("Invalid refresh token");
@@ -144,7 +145,7 @@ export class AuthService {
     ]);
 
     await this.prisma.user.update({
-      data: { refreshTokenHash: await hash(refreshToken, 12) },
+      data: { refreshTokenHash: hashRefreshToken(refreshToken) },
       where: { id: user.id }
     });
 

@@ -75,14 +75,15 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
       }
     });
 
-    await this.checkWhenAgentIsThere(userId, service);
+    this.checkInBackground(userId, [service]);
     this.changes.notify(userId);
     return this.get(userId, service.id);
   }
 
   /**
    * Adds the backends picked after connecting a server, in one go. A target the server already monitors is skipped, so
-   * choosing the same entry twice does not double it. The first checks run at once but never hold the answer back.
+   * choosing the same entry twice does not double it. The first checks run at once in the background (`checkInBackground`):
+   * they can take as long as the agent needs and never hold the answer back, the result arrives over the live push.
    */
   async createMany(userId: string, dto: BulkServicesDto): Promise<ServiceView[]> {
     await this.requireServer(userId, dto.serverId);
@@ -100,7 +101,7 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
       )
     );
 
-    await Promise.all(created.map((service) => this.checkWhenAgentIsThere(userId, service)));
+    this.checkInBackground(userId, created);
     this.changes.notify(userId);
     return this.toViews(created);
   }
@@ -124,7 +125,7 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (service.enabled && (dto.target || dto.options || dto.expect || dto.timeoutMs || dto.enabled || dto.serverId)) {
-      await this.checkWhenAgentIsThere(userId, service);
+      this.checkInBackground(userId, [service]);
     }
     this.changes.notify(userId);
     return this.get(userId, id);
@@ -184,6 +185,17 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
     );
 
     await this.ingest.recordChecks(server.id, [{ ...result, checkedAt: new Date().toISOString(), serviceId: service.id }]);
+  }
+
+  /**
+   * The first check of new or changed backends, started after the answer is on its way. Minecraft, systemd and Docker
+   * checks run on the agent too and can take its whole `COMMAND_TIMEOUT_MS`, which the app does not wait for. When the
+   * checks are done, `notify` makes the live push send the new state. A failure is logged, never thrown into a request.
+   */
+  private checkInBackground(userId: string, services: MonitoredService[]) {
+    void Promise.all(services.map((service) => this.checkWhenAgentIsThere(userId, service)))
+      .then(() => this.changes.notify(userId))
+      .catch((error: unknown) => this.logger.warn(`Background check failed: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   /** A fresh entry should not stay grey for a minute, but a missing agent must not block saving it. */

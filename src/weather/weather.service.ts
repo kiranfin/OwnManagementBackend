@@ -1,10 +1,16 @@
 import { BadGatewayException, Injectable } from "@nestjs/common";
+import { TtlCache } from "../common/ttl-cache";
 import { WeatherForecastQueryDto } from "./dto/weather-forecast-query.dto";
 import { WeatherLocationSearchQueryDto } from "./dto/weather-location-search-query.dto";
 
 const FORECAST_API_URL = "https://api.open-meteo.com/v1/forecast";
 const GEOCODING_API_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const REQUEST_TIMEOUT_MS = 8000;
+/** Forecasts change slowly, so ten minutes of reuse saves most provider calls. */
+const FORECAST_CACHE_TTL_MS = 10 * 60 * 1000;
+const FORECAST_CACHE_MAX_ENTRIES = 200;
+/** Two decimals are about one kilometre, finer than the provider's own grid. */
+const COORDINATE_DECIMALS = 2;
 
 const CURRENT_VARIABLES = [
   "temperature_2m",
@@ -144,22 +150,16 @@ type WeatherHour = ReturnType<WeatherService["mapHourlyForecast"]>[number];
 
 @Injectable()
 export class WeatherService {
+  private readonly forecastCache = new TtlCache<OpenMeteoForecastResponse>(
+    FORECAST_CACHE_TTL_MS,
+    FORECAST_CACHE_MAX_ENTRIES
+  );
+
   async getForecast(query: WeatherForecastQueryDto) {
     const forecastHours = query.forecastHours ?? 48;
-    const url = new URL(FORECAST_API_URL);
-
-    url.searchParams.set("latitude", String(query.latitude));
-    url.searchParams.set("longitude", String(query.longitude));
-    url.searchParams.set("current", CURRENT_VARIABLES.join(","));
-    url.searchParams.set("hourly", HOURLY_VARIABLES.join(","));
-    url.searchParams.set("daily", DAILY_VARIABLES.join(","));
-    url.searchParams.set("timezone", "auto");
-    url.searchParams.set("forecast_hours", String(forecastHours));
-    url.searchParams.set("temperature_unit", "celsius");
-    url.searchParams.set("wind_speed_unit", "kmh");
-    url.searchParams.set("precipitation_unit", "mm");
-
-    const data = await this.fetchJson<OpenMeteoForecastResponse>(url);
+    const data = await this.forecastCache.get(this.forecastCacheKey(query, forecastHours), () =>
+      this.fetchForecast(query, forecastHours)
+    );
     const hourly = this.mapHourlyForecast(data.hourly);
 
     return {
@@ -184,6 +184,31 @@ export class WeatherService {
       hourly,
       daily: this.mapDailyForecast(data.daily)
     };
+  }
+
+  private forecastCacheKey(query: WeatherForecastQueryDto, forecastHours: number) {
+    return [
+      query.latitude.toFixed(COORDINATE_DECIMALS),
+      query.longitude.toFixed(COORDINATE_DECIMALS),
+      forecastHours
+    ].join(",");
+  }
+
+  private fetchForecast(query: WeatherForecastQueryDto, forecastHours: number) {
+    const url = new URL(FORECAST_API_URL);
+
+    url.searchParams.set("latitude", String(query.latitude));
+    url.searchParams.set("longitude", String(query.longitude));
+    url.searchParams.set("current", CURRENT_VARIABLES.join(","));
+    url.searchParams.set("hourly", HOURLY_VARIABLES.join(","));
+    url.searchParams.set("daily", DAILY_VARIABLES.join(","));
+    url.searchParams.set("timezone", "auto");
+    url.searchParams.set("forecast_hours", String(forecastHours));
+    url.searchParams.set("temperature_unit", "celsius");
+    url.searchParams.set("wind_speed_unit", "kmh");
+    url.searchParams.set("precipitation_unit", "mm");
+
+    return this.fetchJson<OpenMeteoForecastResponse>(url);
   }
 
   async searchLocations(query: WeatherLocationSearchQueryDto) {

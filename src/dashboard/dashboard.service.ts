@@ -1,9 +1,12 @@
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { Prisma, PriorityLane, Todo, TodoStatus } from "@prisma/client";
 import { taskInclude, toTaskResponse } from "../household/household-task.mapper";
+import { AppEnv } from "../config/env.validation";
 import { AccessService } from "../households/access.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { itemInclude, itemOrder, toListResponse } from "../shopping/shopping.mapper";
+import { todayRange } from "./today-range";
 
 type TodoWithCategory = Awaited<ReturnType<DashboardService["findOpenTodos"]>>[number];
 
@@ -11,19 +14,18 @@ type TodoWithCategory = Awaited<ReturnType<DashboardService["findOpenTodos"]>>[n
 export class DashboardService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly access: AccessService
+    private readonly access: AccessService,
+    private readonly config: ConfigService<AppEnv, true>
   ) {}
 
   async getToday(userId: string) {
-    const today = this.getTodayRange();
     const now = new Date();
+    const today = todayRange(now, this.config.get("APP_TIME_ZONE", { infer: true }));
     const householdId = await this.access.householdIdOf(userId);
 
-    const [openTodos, overdueTodos, dueTodayTodos, householdDueToday, householdOverdue, pinnedNotes, shoppingLists] =
+    const [openTodos, householdDueToday, householdOverdue, pinnedNotes, shoppingLists] =
       await Promise.all([
         this.findOpenTodos(userId),
-        this.findOverdueTodos(userId, today.start),
-        this.findDueTodayTodos(userId, today.start, today.end),
         this.findHouseholdDueToday(userId, householdId, today.start, now),
         this.findHouseholdOverdue(userId, householdId, today.start),
         this.findPinnedNotes(userId),
@@ -36,8 +38,10 @@ export class DashboardService {
         main: this.byPriorityLane(openTodos, PriorityLane.MAIN),
         side: this.byPriorityLane(openTodos, PriorityLane.SIDE),
         uniWork: this.byPriorityLane(openTodos, PriorityLane.UNI_WORK),
-        overdue: overdueTodos,
-        dueToday: dueTodayTodos
+        overdue: openTodos.filter((todo) => todo.startAt !== null && todo.startAt < today.start),
+        dueToday: openTodos.filter(
+          (todo) => todo.startAt !== null && todo.startAt >= today.start && todo.startAt <= today.end
+        )
       },
       household: {
         dueToday: householdDueToday.map(toTaskResponse),
@@ -64,33 +68,6 @@ export class DashboardService {
       include: { category: true },
       orderBy: [{ startAt: "asc" }, { createdAt: "desc" }],
       where: {
-        status: TodoStatus.OPEN,
-        userId
-      }
-    });
-  }
-
-  private findOverdueTodos(userId: string, todayStart: Date) {
-    return this.prisma.todo.findMany({
-      include: { category: true },
-      orderBy: [{ startAt: "asc" }, { createdAt: "desc" }],
-      where: {
-        startAt: { lt: todayStart },
-        status: TodoStatus.OPEN,
-        userId
-      }
-    });
-  }
-
-  private findDueTodayTodos(userId: string, todayStart: Date, todayEnd: Date) {
-    return this.prisma.todo.findMany({
-      include: { category: true },
-      orderBy: [{ startAt: "asc" }, { createdAt: "desc" }],
-      where: {
-        startAt: {
-          gte: todayStart,
-          lte: todayEnd
-        },
         status: TodoStatus.OPEN,
         userId
       }
@@ -158,28 +135,5 @@ export class DashboardService {
 
   private byPriorityLane(todos: TodoWithCategory[], priorityLane: PriorityLane) {
     return todos.filter((todo: Todo) => todo.priorityLane === priorityLane);
-  }
-
-  private getTodayRange() {
-    const now = new Date();
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date(now);
-    end.setHours(23, 59, 59, 999);
-
-    return {
-      date: this.formatDate(start),
-      end,
-      start
-    };
-  }
-
-  private formatDate(date: Date) {
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, "0");
-    const day = String(date.getDate()).padStart(2, "0");
-
-    return `${year}-${month}-${day}`;
   }
 }
