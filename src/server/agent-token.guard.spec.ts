@@ -14,13 +14,13 @@ describe("AgentTokenGuard", () => {
   beforeEach(() => findUnique.mockReset());
 
   it("looks the server up by the hash of the token and attaches it", async () => {
-    findUnique.mockResolvedValue({ id: "s1", name: "Home" });
+    findUnique.mockResolvedValue({ connectCodeId: "c1", id: "s1", name: "Home", userId: "u1" });
     const request: { headers: { authorization: string }; agentServer?: unknown } = { headers: { authorization: "Bearer secret-token" } };
 
     await expect(guard.canActivate(contextFor(request))).resolves.toBe(true);
 
-    expect(findUnique).toHaveBeenCalledWith({ select: { id: true, name: true }, where: { agentTokenHash: hashAgentToken("secret-token") } });
-    expect(request.agentServer).toEqual({ id: "s1", name: "Home" });
+    expect(findUnique).toHaveBeenCalledWith({ select: { connectCodeId: true, id: true, name: true, userId: true }, where: { agentTokenHash: hashAgentToken("secret-token") } });
+    expect(request.agentServer).toEqual({ connectCodeId: "c1", id: "s1", name: "Home", userId: "u1" });
   });
 
   it("rejects a missing header and an unknown token", async () => {

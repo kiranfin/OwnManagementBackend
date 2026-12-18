@@ -1,60 +1,33 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
-import { ConfigService } from "@nestjs/config";
 import { Server } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { generateAgentToken, hashAgentToken } from "./agent-token";
-import { CreateServerDto, UpdateServerDto } from "./dto/servers.dto";
+import { UpdateServerDto } from "./dto/servers.dto";
+import { ServerChanges } from "./server-changes";
 import { ServerLiveStore } from "./server-live.store";
 
-export type AgentSetup = {
-  /** Shown once, only its hash is stored. */
-  agentToken: string;
-  /** Null when `PUBLIC_BASE_URL` is not set: the agent would not know where to report. */
-  installCommand: string | null;
-};
-
-/** The machines the owner monitors. Measuring them is the agent's job, see `AgentIngestService`. */
+/** The machines a user monitors. Every query is scoped to that user. Measuring is the agent's job, see `AgentIngestService`. */
 @Injectable()
 export class ServersService {
   constructor(
-    private readonly config: ConfigService,
+    private readonly changes: ServerChanges,
     private readonly prisma: PrismaService,
     private readonly store: ServerLiveStore
   ) {}
 
-  list(): Promise<Server[]> {
-    return this.prisma.server.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] });
+  list(userId: string): Promise<Server[]> {
+    return this.prisma.server.findMany({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], where: { userId } });
   }
 
-  async get(id: string): Promise<Server> {
-    const server = await this.prisma.server.findUnique({ where: { id } });
+  async get(userId: string, id: string): Promise<Server> {
+    const server = await this.prisma.server.findFirst({ where: { id, userId } });
     if (!server) throw new NotFoundException("Server nicht gefunden");
     return server;
   }
 
-  async create(dto: CreateServerDto): Promise<{ server: Server } & AgentSetup> {
-    const last = await this.prisma.server.findFirst({ orderBy: { sortOrder: "desc" } });
-    const agentToken = generateAgentToken();
-    const server = await this.prisma.server.create({
-      data: {
-        address: dto.address?.trim() || null,
-        agentTokenHash: hashAgentToken(agentToken),
-        color: dto.color,
-        location: dto.location?.trim() || null,
-        name: dto.name.trim(),
-        provider: dto.provider?.trim() || null,
-        short: dto.short.trim(),
-        sortOrder: (last?.sortOrder ?? 0) + 1
-      }
-    });
+  async update(userId: string, id: string, dto: UpdateServerDto): Promise<Server> {
+    await this.get(userId, id);
 
-    return { agentToken, installCommand: this.installCommand(agentToken), server };
-  }
-
-  async update(id: string, dto: UpdateServerDto): Promise<Server> {
-    await this.get(id);
-
-    return this.prisma.server.update({
+    const server = await this.prisma.server.update({
       data: {
         address: dto.address === undefined ? undefined : dto.address?.trim() || null,
         color: dto.color,
@@ -65,40 +38,30 @@ export class ServersService {
       },
       where: { id }
     });
+
+    this.changes.notify(userId);
+    return server;
   }
 
-  async remove(id: string) {
-    await this.get(id);
+  /** Deletes the server with its backends and history (cascade) and the discoveries the user dismissed for it. */
+  async remove(userId: string, id: string) {
+    await this.get(userId, id);
 
-    if (await this.prisma.monitoredService.count({ where: { serverId: id, source: "self" } })) {
-      throw new BadRequestException("Auf diesem Server läuft das OwnManagement-Backend, er kann nicht entfernt werden");
-    }
-
-    await this.prisma.server.delete({ where: { id } });
+    await this.prisma.$transaction([
+      this.prisma.dismissedDiscovery.deleteMany({ where: { key: { startsWith: `${id}:` } } }),
+      this.prisma.server.delete({ where: { id } })
+    ]);
     this.store.forget(id);
+    this.changes.notify(userId);
     return { success: true as const };
   }
 
-  async reorder(ids: string[]) {
-    const known = await this.prisma.server.count({ where: { id: { in: ids } } });
+  async reorder(userId: string, ids: string[]) {
+    const known = await this.prisma.server.count({ where: { id: { in: ids }, userId } });
     if (known !== new Set(ids).size) throw new BadRequestException("Die Reihenfolge enthält einen unbekannten Server");
 
     await this.prisma.$transaction(ids.map((id, index) => this.prisma.server.update({ data: { sortOrder: index }, where: { id } })));
+    this.changes.notify(userId);
     return { success: true as const };
-  }
-
-  /** A new token. The old one stops working at once, so an agent still using it goes quiet until it is reinstalled. */
-  async rotateToken(id: string): Promise<AgentSetup> {
-    await this.get(id);
-
-    const agentToken = generateAgentToken();
-    await this.prisma.server.update({ data: { agentTokenHash: hashAgentToken(agentToken) }, where: { id } });
-
-    return { agentToken, installCommand: this.installCommand(agentToken) };
-  }
-
-  private installCommand(token: string): string | null {
-    const baseUrl = this.config.get<string | undefined>("PUBLIC_BASE_URL");
-    return baseUrl ? `curl -fsSL ${baseUrl}/api/agent/install.sh | sudo bash -s -- ${token}` : null;
   }
 }

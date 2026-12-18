@@ -15,6 +15,5 @@ Object.assign(process.env, {
   JWT_ACCESS_SECRET: "e2e-access-secret",
   JWT_REFRESH_SECRET: "e2e-refresh-secret",
   NODE_ENV: "test",
-  OWNER_EMAILS: "owner@e2e.test",
   PUBLIC_BASE_URL: "https://om.e2e.test"
 });

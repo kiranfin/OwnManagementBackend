@@ -3,7 +3,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { bearerToken, hashAgentToken } from "./agent-token";
 
 /** The server an agent token belongs to, put on the request by `AgentTokenGuard`. */
-export type AgentServer = { id: string; name: string };
+export type AgentServer = { id: string; name: string; userId: string; connectCodeId: string | null };
 
 type AgentRequest = { headers: { authorization?: string }; agentServer?: AgentServer };
 
@@ -19,7 +19,7 @@ export class AgentTokenGuard implements CanActivate {
     if (!token) throw new UnauthorizedException("Agent-Token fehlt");
 
     const server = await this.prisma.server.findUnique({
-      select: { id: true, name: true },
+      select: { connectCodeId: true, id: true, name: true, userId: true },
       where: { agentTokenHash: hashAgentToken(token) }
     });
 

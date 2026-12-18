@@ -1,7 +1,6 @@
 import { BackendClient, backoffDelay } from "./client";
-import { runChecks } from "./checks";
+import { runCheck, runChecks } from "./checks";
 import { scanServices } from "./discovery";
-import { runHealthCheck } from "./health-check";
 import { readHostInfo, StatsReader } from "./stats";
 import { AGENT_VERSION } from "./version";
 import { AgentCommand, AgentReport, AgentService, CheckReport, CommandResult, DiscoveredService, HostInfo } from "./types";
@@ -20,7 +19,7 @@ type Dependencies = {
   stats: Pick<StatsReader, "read">;
   readInfo: () => Promise<HostInfo>;
   scan: (dockerHost: string | undefined) => Promise<DiscoveredService[]>;
-  check: (services: AgentService[]) => Promise<CheckReport[]>;
+  check: (services: AgentService[], dockerHost: string | undefined) => Promise<CheckReport[]>;
 };
 
 /**
@@ -89,7 +88,7 @@ export class Agent {
       this.discovered = await this.deps.scan(this.deps.dockerHost);
       this.results.push({ commandId: command.id, result: null });
     } else {
-      this.results.push({ commandId: command.id, result: await runHealthCheck(command) });
+      this.results.push({ commandId: command.id, result: await runCheck(command, { dockerHost: this.deps.dockerHost }) });
     }
 
     this.wakeReport?.();
@@ -100,7 +99,8 @@ export class Agent {
 
     for (;;) {
       failures = (await this.reportOnce()) ? 0 : failures + 1;
-      await this.sleepUntilWoken(failures ? backoffDelay(failures) : REPORT_EVERY_MS);
+      // A scan that finished during the report goes out at once, so a freshly connected server shows its backends in seconds.
+      await this.sleepUntilWoken(failures ? backoffDelay(failures) : this.discovered ? 0 : REPORT_EVERY_MS);
     }
   }
 
@@ -122,15 +122,17 @@ export class Agent {
   private async checkLoop() {
     for (;;) {
       if (this.services.length) {
-        this.queuedChecks = [...this.queuedChecks, ...(await this.deps.check(this.services))].slice(-MAX_QUEUED_CHECKS);
+        this.queuedChecks = [...this.queuedChecks, ...(await this.deps.check(this.services, this.deps.dockerHost))].slice(-MAX_QUEUED_CHECKS);
       }
       await sleep(this.services.length ? this.checkEveryMs : NO_SERVICES_RETRY_MS);
     }
   }
 
   private async discoverLoop() {
+    // The first scan runs right at the start, it does not wait for the interval the backend names in its first answer.
     for (;;) {
       this.discovered = await this.deps.scan(this.deps.dockerHost);
+      if (this.connected) this.wakeReport?.();
       await sleep(this.discoverEveryMs);
     }
   }

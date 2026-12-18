@@ -1,6 +1,7 @@
 import { Agent } from "./agent";
 import { BackendClient } from "./client";
 import { loadSettings } from "./config";
+import { runEnroll } from "./enroll";
 import { AGENT_VERSION } from "./version";
 
 const log = (message: string) => console.log(message);
@@ -29,4 +30,5 @@ function main() {
     });
 }
 
-main();
+if (process.argv[2] === "enroll") void runEnroll(process.argv.slice(3));
+else main();

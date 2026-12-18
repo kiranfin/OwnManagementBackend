@@ -4,16 +4,20 @@ import { AgentBundleService } from "./agent-bundle.service";
 import { AgentCommandsService } from "./agent-commands.service";
 import { AgentIngestService } from "./agent-ingest.service";
 import { AgentReportDto, CheckReportDto } from "./dto/agent.dto";
+import { ServerChanges } from "./server-changes";
+import { ServerConnectService } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 
-const server = { id: "s1", name: "Home" };
+const server = { connectCodeId: "c1", id: "s1", name: "Home", userId: "u1" };
 
-function build(options: { trafficMonth?: string | null; knownServiceIds?: string[] } = {}) {
+type StoredService = { id: string; kind: string; target: string; options: unknown; expect: string; timeoutMs: number };
+
+function build(options: { trafficMonth?: string | null; knownServiceIds?: string[]; services?: StoredService[] } = {}) {
   const prisma = {
     $transaction: jest.fn((operations: unknown[]) => Promise.resolve(operations)),
     monitoredService: {
       findMany: jest.fn(({ select }: { select: Record<string, boolean> }) =>
-        Promise.resolve(select.healthUrl ? [] : (options.knownServiceIds ?? []).map((id) => ({ id })))
+        Promise.resolve(select.target ? (options.services ?? []) : (options.knownServiceIds ?? []).map((id) => ({ id })))
       )
     },
     server: {
@@ -25,18 +29,24 @@ function build(options: { trafficMonth?: string | null; knownServiceIds?: string
     serviceUptimeDay: { upsert: jest.fn((args: unknown) => args) }
   };
   const commands = { complete: jest.fn() };
+  const connect = { firstReport: jest.fn(() => Promise.resolve()) };
+  const changes = new ServerChanges();
+  const changed = jest.fn();
+  changes.subscribe(changed);
   const bundle = { latestVersion: () => "1.0.0" };
   const config = { getOrThrow: () => "UTC" };
   const store = new ServerLiveStore();
   const service = new AgentIngestService(
     bundle as unknown as AgentBundleService,
     commands as unknown as AgentCommandsService,
+    changes,
     config as unknown as ConfigService,
+    connect as unknown as ServerConnectService,
     prisma as unknown as PrismaService,
     store
   );
 
-  return { commands, prisma, service, store };
+  return { changed, commands, connect, prisma, service, store };
 }
 
 const info = { cpuCount: 2, hostname: "home" };
@@ -61,6 +71,15 @@ describe("AgentIngestService", () => {
     const lastSample = prisma.serverSample.upsert.mock.calls.at(-1)?.[0] as { where: unknown; update: { cpu: number; memUsed: number } };
     expect(lastSample.where).toEqual({ serverId_at: { at: new Date("2026-12-16T12:00:00Z"), serverId: "s1" } });
     expect(lastSample.update).toMatchObject({ cpu: 20, memUsed: 50 });
+  });
+
+  it("marks the first report of a connected agent and tells the live push about the change", async () => {
+    const { changed, connect, service } = build();
+
+    await service.handleReport(server, report());
+
+    expect(connect.firstReport).toHaveBeenCalledWith(server);
+    expect(changed).toHaveBeenCalledWith("u1");
   });
 
   it("turns counters into rates and traffic, and skips the interval after a reboot", async () => {
@@ -129,6 +148,68 @@ describe("AgentIngestService", () => {
     await service.handleReport(server, report({ discovered: [scan], results: [{ commandId: "c1", result: { ok: true, slow: false } }] }));
 
     expect(commands.complete).toHaveBeenCalledWith("s1", "c1", { ok: true, slow: false });
-    expect(store.getScan("s1")?.[0]).toMatchObject({ key: "s1:port:4100", name: "tt", port: 4100 });
+    expect(store.getScan("s1")?.[0]).toMatchObject({ key: "s1:port:4100", name: "tt", nameSource: "path", port: 4100 });
+  });
+
+  it("keeps the name source of a new agent and marks the port fallback of an old one", async () => {
+    const { service, store } = build();
+    const scan = { key: "port:4100", name: "TT Tracker", nameSource: "systemd" as const, port: 4100, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" as const };
+    const old = { key: "port:4200", name: "Dienst auf Port 4200", port: 4200, suggestedUrl: "http://127.0.0.1:4200/", via: "process" as const };
+
+    await service.handleReport(server, report({ discovered: [scan, old] }));
+
+    expect(store.getScan("s1")?.map((entry) => entry.nameSource)).toEqual(["systemd", "port"]);
+  });
+
+  it("stores the details of a check and leaves them empty for an old agent", async () => {
+    const { prisma, service } = build({ knownServiceIds: ["mine"] });
+    const now = new Date();
+    const details = { players: { max: 20, online: 2, sample: ["Alex"] }, version: "Paper 1.20" };
+
+    await service.handleReport(server, report({ checks: [check("mine", now, { details }), check("mine", now)] }));
+
+    const created = prisma.serviceCheck.createMany.mock.calls[0][0] as { data: { details: unknown }[] };
+    expect(created.data.map((row) => row.details)).toEqual([details, undefined]);
+  });
+
+  it("keeps kind, target and details of a find, and treats an old agent's find as a web address", async () => {
+    const { service, store } = build();
+    const minecraft = {
+      details: { players: { max: 20, online: 1, sample: [] } },
+      key: "port:25565",
+      kind: "minecraft" as const,
+      name: "Survival",
+      port: 25565,
+      suggestedTarget: "127.0.0.1:25565",
+      suggestedUrl: "127.0.0.1:25565",
+      via: "process" as const
+    };
+    const old = { key: "port:4100", name: "tt", port: 4100, suggestedUrl: "http://127.0.0.1:4100/health", via: "process" as const };
+    const container = { key: "docker:worker", kind: "docker" as const, name: "worker", suggestedTarget: "worker", suggestedUrl: "worker", via: "docker" as const };
+
+    await service.handleReport(server, report({ discovered: [minecraft, old, container] }));
+
+    expect(store.getScan("s1")).toMatchObject([
+      { details: { players: { online: 1 } }, kind: "minecraft", suggestedTarget: "127.0.0.1:25565" },
+      { details: null, kind: "http", suggestedTarget: "http://127.0.0.1:4100/health" },
+      { kind: "docker", port: null, suggestedTarget: "worker" }
+    ]);
+  });
+
+  it("tells an agent what to check, and spares one before 1.4.0 the kinds it does not know", async () => {
+    const services: StoredService[] = [
+      { expect: "2xx", id: "web", kind: "http", options: { followRedirects: true, certWarnDays: 7 }, target: "https://example.com", timeoutMs: 5000 },
+      { expect: "2xx", id: "mc", kind: "minecraft", options: null, target: "127.0.0.1:25565", timeoutMs: 5000 }
+    ];
+    const { service } = build({ services });
+
+    const current = await service.handleReport(server, report({ version: "1.4.0" }));
+    expect(current.services).toEqual([
+      { expect: "2xx", healthUrl: "https://example.com", id: "web", kind: "http", options: { followRedirects: true }, target: "https://example.com", timeoutMs: 5000 },
+      { expect: "2xx", healthUrl: "127.0.0.1:25565", id: "mc", kind: "minecraft", options: null, target: "127.0.0.1:25565", timeoutMs: 5000 }
+    ]);
+
+    const old = await service.handleReport(server, report({ version: "1.3.0" }));
+    expect(old.services.map((entry) => entry.id)).toEqual(["web"]);
   });
 });

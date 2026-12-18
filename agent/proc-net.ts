@@ -1,6 +1,7 @@
 import { readdir, readFile, readlink } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { platform } from "node:os";
+import { nameFromPath, parseEnvironName, parseSystemdUnit, scriptPathFromCommand } from "./service-name";
 
 // Linux only helpers that read /proc. Everything returns empty results instead of throwing, so the server
 // module keeps working on Windows (local development) and when permissions are missing.
@@ -20,6 +21,12 @@ export type ProcessInfo = {
   directory: string | null;
   /** "name" from package.json in the working directory, if there is one. */
   packageName: string | null;
+  /** `npm_package_name` or pm2's `name` from the environment of the process. */
+  environName: string | null;
+  /** The systemd service this process runs in, without `.service`. */
+  unitName: string | null;
+  /** The last meaningful folder of the script path or the working directory. */
+  pathName: string | null;
 };
 
 const LISTEN_STATE = "0A";
@@ -113,16 +120,8 @@ export async function findProcessesForInodes(inodes: string[]): Promise<Map<stri
 }
 
 async function readProcess(pid: number): Promise<ProcessInfo> {
-  const read = async (path: string) => {
-    try {
-      return await readFile(path, "utf8");
-    } catch {
-      return null;
-    }
-  };
-
-  const name = (await read(`/proc/${pid}/comm`))?.trim() ?? "unbekannt";
-  const command = ((await read(`/proc/${pid}/cmdline`)) ?? "").split("\0").filter(Boolean).join(" ") || name;
+  const name = (await readText(`/proc/${pid}/comm`))?.trim() ?? "unbekannt";
+  const fullCommand = ((await readText(`/proc/${pid}/cmdline`)) ?? "").split("\0").filter(Boolean).join(" ") || name;
   let directory: string | null = null;
 
   try {
@@ -131,18 +130,47 @@ async function readProcess(pid: number): Promise<ProcessInfo> {
     directory = null;
   }
 
-  let packageName: string | null = null;
+  const environ = await readText(`/proc/${pid}/environ`);
+  const cgroup = await readText(`/proc/${pid}/cgroup`);
 
-  if (directory) {
+  return {
+    command: shortenCommand(fullCommand),
+    directory,
+    environName: environ ? parseEnvironName(environ) : null,
+    name,
+    packageName: directory ? await readPackageName(pid, directory) : null,
+    pathName: nameFromPath(scriptPathFromCommand(fullCommand)) ?? nameFromPath(directory),
+    pid,
+    unitName: cgroup ? parseSystemdUnit(cgroup) : null
+  };
+}
+
+async function readText(path: string) {
+  try {
+    return await readFile(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `/proc/<pid>/root` is the process's own view of the file system, so the file is found even when the agent itself
+ * can not see `/home` (ProtectHome). The direct path stays as a fallback for kernels that deny the proc path.
+ */
+async function readPackageName(pid: number, directory: string) {
+  for (const path of [`/proc/${pid}/root${directory}/package.json`, join(directory, "package.json")]) {
+    const text = await readText(path);
+    if (!text) continue;
+
     try {
-      const pkg = JSON.parse(await readFile(join(directory, "package.json"), "utf8")) as { name?: unknown };
-      packageName = typeof pkg.name === "string" ? pkg.name : null;
+      const pkg = JSON.parse(text) as { name?: unknown };
+      if (typeof pkg.name === "string") return pkg.name;
     } catch {
-      packageName = null;
+      continue;
     }
   }
 
-  return { command: shortenCommand(command), directory, name, packageName, pid };
+  return null;
 }
 
 /** "/usr/bin/node /home/x/app/dist/main.js" becomes "node dist/main.js" when it runs inside that folder. */
@@ -165,13 +193,19 @@ function decodeAddress(hex: string) {
   return "ipv6";
 }
 
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "0.0.0.0"];
+
+/** Does this host name or address mean the machine the agent runs on. */
+export function isLocalHost(host: string) {
+  return LOCAL_HOSTS.includes(host.replace(/^\[|\]$/g, ""));
+}
+
 /** Port of a URL that points to this machine, null for remote hosts. */
 export function localPort(url: string): number | null {
   try {
     const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^\[|\]$/g, "");
 
-    if (!["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(host)) return null;
+    if (!isLocalHost(parsed.hostname)) return null;
     if (parsed.port) return Number(parsed.port);
     return parsed.protocol === "https:" ? 443 : 80;
   } catch {

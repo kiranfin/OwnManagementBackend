@@ -14,12 +14,16 @@ import {
   Min,
   ValidateNested
 } from "class-validator";
+import { AGENT_REASONS, AgentReason, CHECK_KINDS, CheckKind } from "../server.types";
 
-const REASONS = ["process_missing", "timeout", "refused", "http_status", "unexpected_body", "error"] as const;
+const NAME_SOURCES = ["docker", "package", "env", "systemd", "health", "path", "port"] as const;
 const MAX_CHECKS_PER_REPORT = 100;
 const MAX_RESULTS_PER_REPORT = 20;
 /** Byte counts stay far below this, it only keeps nonsense out. */
 const MAX_BYTES = 2 ** 60;
+const MAX_PLAYERS = 1_000_000;
+const MAX_SAMPLE_NAMES = 12;
+const MAX_PLAYER_NAME = 32;
 
 export class HostInfoDto {
   @IsOptional() @IsString() @MaxLength(120) hostname?: string | null;
@@ -67,6 +71,25 @@ export class StatsDto {
   net?: NetStatsDto | null;
 }
 
+/** Who is online on a Minecraft server. The names are limited here, a server can send anything. */
+export class PlayersDto {
+  @IsInt() @Min(0) @Max(MAX_PLAYERS) online!: number;
+  @IsInt() @Min(0) @Max(MAX_PLAYERS) max!: number;
+  @IsArray() @ArrayMaxSize(MAX_SAMPLE_NAMES) @IsString({ each: true }) @MaxLength(MAX_PLAYER_NAME, { each: true }) sample!: string[];
+}
+
+/** Extra facts of a check, bounded because they come from servers the agent does not control. */
+export class CheckDetailsDto {
+  @IsOptional() @ValidateNested() @Type(() => PlayersDto) players?: PlayersDto;
+  @IsOptional() @IsString() @MaxLength(60) version?: string;
+  @IsOptional() @IsString() @MaxLength(120) motd?: string;
+  @IsOptional() @IsDateString() certExpiresAt?: string;
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000) restarts?: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(MAX_BYTES) memoryBytes?: number;
+  @IsOptional() @IsDateString() activeSince?: string;
+  @IsOptional() @IsString() @MaxLength(500) redirectedTo?: string;
+}
+
 /** What one health check measured. The body preview is only shown for a test in the add sheet, never stored. */
 export class HealthResultDto {
   @IsBoolean() ok!: boolean;
@@ -74,9 +97,15 @@ export class HealthResultDto {
   @IsOptional() @IsInt() @Min(0) @Max(999) statusCode?: number | null;
   @IsOptional() @IsInt() @Min(0) @Max(3_600_000) latencyMs?: number | null;
   @IsOptional() @IsString() @MaxLength(300) error?: string | null;
-  @IsOptional() @IsIn(REASONS) reason?: (typeof REASONS)[number] | null;
+  @IsOptional() @IsIn(AGENT_REASONS) reason?: AgentReason | null;
   @IsOptional() @IsBoolean() processRunning?: boolean | null;
   @IsOptional() @IsString() @MaxLength(200) bodyPreview?: string | null;
+
+  /** Missing from agents older than 1.4.0. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CheckDetailsDto)
+  details?: CheckDetailsDto | null;
 }
 
 export class CheckReportDto extends HealthResultDto {
@@ -88,12 +117,20 @@ export class DiscoveredReportDto {
   @IsString() @MaxLength(120) key!: string;
   @IsIn(["process", "docker"]) via!: "process" | "docker";
   @IsString() @MaxLength(120) name!: string;
-  @IsInt() @Min(1) @Max(65535) port!: number;
+  /** Missing from agents older than 1.3.0. */
+  @IsOptional() @IsIn(NAME_SOURCES) nameSource?: (typeof NAME_SOURCES)[number];
+  /** Missing from agents older than 1.4.0, which only find web addresses. */
+  @IsOptional() @IsIn(CHECK_KINDS) kind?: CheckKind;
+  /** Null for a container that publishes no port. */
+  @IsOptional() @IsInt() @Min(1) @Max(65535) port?: number | null;
   @IsOptional() @IsString() @MaxLength(300) command?: string | null;
   @IsOptional() @IsString() @MaxLength(300) directory?: string | null;
   @IsOptional() @IsString() @MaxLength(120) healthPath?: string | null;
   @IsOptional() @IsInt() @Min(0) @Max(999) statusCode?: number | null;
+  /** Always sent, for backends before 0.14.0 it is the only address. */
   @IsString() @MaxLength(500) suggestedUrl!: string;
+  @IsOptional() @IsString() @MaxLength(500) suggestedTarget?: string;
+  @IsOptional() @ValidateNested() @Type(() => CheckDetailsDto) details?: CheckDetailsDto | null;
 }
 
 export class CommandResultDto {

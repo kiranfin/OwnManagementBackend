@@ -1,8 +1,6 @@
 import { isValidTimeZone } from "../common/zoned-time";
 
 const DEFAULT_TIME_ZONE = "Europe/Berlin";
-/** The host port in docker-compose.prod.yml. */
-const DEFAULT_API_PORT = 4002;
 
 type EnvInput = Record<string, string | undefined>;
 
@@ -14,10 +12,6 @@ export type AppEnv = {
   JWT_REFRESH_SECRET: string;
   NODE_ENV: "development" | "test" | "production";
   PORT: number;
-  /** Server module: lower case emails that may open it. Empty means nobody, the module stays hidden. */
-  OWNER_EMAILS: string[];
-  /** Server module: port the Docker host publishes this backend on. The agent on that host checks the backend there. */
-  API_PORT: number;
   /** Public https address of this backend without `/api`. Invite links point to it so chat apps make them clickable. */
   PUBLIC_BASE_URL?: string;
   /** Time zone for calendar steps of repeating todos and routines (IANA name). Default Europe/Berlin. */
@@ -48,16 +42,10 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("PORT must be a positive integer");
   }
 
-  const apiPort = Number(config.API_PORT || DEFAULT_API_PORT);
-
-  if (!Number.isInteger(apiPort) || apiPort <= 0) {
-    throw new Error("API_PORT must be a positive integer");
-  }
-
   const publicBaseUrl = config.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || undefined;
 
-  if (publicBaseUrl !== undefined && !/^https?:\/\/[^\s/]+$/i.test(publicBaseUrl)) {
-    throw new Error("PUBLIC_BASE_URL must look like https://example.com, without a path");
+  if (publicBaseUrl !== undefined && !/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(publicBaseUrl)) {
+    throw new Error("PUBLIC_BASE_URL must look like https://example.com or https://example.com/prefix, without /api, a query or a fragment");
   }
 
   const appTimeZone = config.APP_TIME_ZONE?.trim() || DEFAULT_TIME_ZONE;
@@ -68,11 +56,6 @@ export function validateEnv(config: EnvInput): AppEnv {
 
   return {
     APP_TIME_ZONE: appTimeZone,
-    API_PORT: apiPort,
-    OWNER_EMAILS: (config.OWNER_EMAILS ?? "")
-      .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter(Boolean),
     DATABASE_URL: config.DATABASE_URL,
     JWT_ACCESS_EXPIRES_IN: config.JWT_ACCESS_EXPIRES_IN ?? "15m",
     JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET,

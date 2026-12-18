@@ -1,9 +1,14 @@
 import { ServiceCheck } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
-import { ServiceExpect, ServiceReason, ServiceSource, ServiceStatus } from "./server.types";
+import { CheckOptions } from "./check-options";
+import { CheckDetails, CheckKind, ServiceExpect, ServiceReason, ServiceSource, ServiceStatus, ServiceWarning } from "./server.types";
 
-/** Recent checks sent to the app: 30 for the strip in the list, 40 for the chart in the detail sheet. */
-const RECENT_CHECKS = 40;
+/**
+ * Checks read per service. The app gets the newest 40 (30 for the strip in the list, 40 for the chart in the detail
+ * sheet), the rest is for the restart warning, which looks at the last hour (60 checks plus one in case of a late one).
+ */
+const RECENT_CHECKS = 70;
+export const VIEW_CHECKS = 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const WEEK_MS = 7 * DAY_MS;
 
@@ -11,13 +16,23 @@ export type ServiceView = {
   id: string;
   serverId: string;
   name: string;
-  healthUrl: string;
+  kind: CheckKind;
+  /** A URL, `host:port`, a systemd unit or a container name, depending on `kind`. */
+  target: string;
+  /** The settings of the kind with the defaults filled in. */
+  options: CheckOptions;
   expect: ServiceExpect;
   timeoutMs: number;
   enabled: boolean;
   source: ServiceSource;
   status: ServiceStatus;
   reason: ServiceReason | null;
+  /** Why the status is `warning`, null otherwise. */
+  warning: ServiceWarning | null;
+  /** What the newest check found out (players, version, certificate end, restarts, memory), null before the first one. */
+  details: CheckDetails | null;
+  /** Minecraft only: the highest player count of each of the last 24 hours, oldest first. Null for the other kinds. */
+  players24h: number[] | null;
   lastCheck: {
     checkedAt: string;
     ok: boolean;

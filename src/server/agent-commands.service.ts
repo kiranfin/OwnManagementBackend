@@ -1,7 +1,7 @@
 import { GatewayTimeoutException, Injectable } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { HealthResultDto } from "./dto/agent.dto";
-import { ServiceExpect } from "./server.types";
+import { CheckPayload } from "./agent-payload";
 
 /** How long the app waits for an agent to answer a test, check or scan. */
 export const COMMAND_TIMEOUT_MS = 20 * 1000;
@@ -9,8 +9,8 @@ export const COMMAND_TIMEOUT_MS = 20 * 1000;
 export const POLL_HOLD_MS = 25 * 1000;
 
 export type AgentCommand =
-  | { id: string; type: "test"; healthUrl: string; expect: ServiceExpect; timeoutMs: number }
-  | { id: string; type: "check"; serviceId: string; healthUrl: string; expect: ServiceExpect; timeoutMs: number }
+  | ({ id: string; type: "test" } & CheckPayload)
+  | ({ id: string; type: "check"; serviceId: string } & CheckPayload)
   | { id: string; type: "discover" };
 
 type CommandInput = AgentCommand extends infer Command ? (Command extends { id: string } ? Omit<Command, "id"> : never) : never;
@@ -36,6 +36,8 @@ export class AgentCommandsService {
         this.queues.set(server.id, (this.queues.get(server.id) ?? []).filter((queued) => queued.id !== command.id));
         reject(new GatewayTimeoutException(`Der Agent auf ${server.name} hat nicht geantwortet`));
       }, COMMAND_TIMEOUT_MS);
+      // A scan asked for right after enroll may never be answered, that must not keep a stopping process alive.
+      timer.unref();
 
       this.pending.set(command.id, { resolve, serverId: server.id, timer });
       this.queues.set(server.id, [...(this.queues.get(server.id) ?? []), command]);
