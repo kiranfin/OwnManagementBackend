@@ -1,10 +1,12 @@
 import { BadGatewayException, BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import { MediaType } from "@prisma/client";
+import { MediaType, Prisma } from "@prisma/client";
 import { PrismaService } from "../../prisma/prisma.service";
+import { LinkWatchItemDto } from "../dto/link-watch-item.dto";
 import { fetchAniListSchedule } from "../lookup/anilist.client";
 import { SourceSchedule } from "../lookup/lookup.types";
 import { fetchTvMazeSchedule } from "../lookup/tvmaze.client";
 import { WatchLookupService } from "../lookup/watch-lookup.service";
+import { normalizeGenres } from "../normalize-genres";
 import { watchItemInclude } from "../watch-item-include";
 import { assertSourceMatchesType, parseExternalId } from "./external-id";
 import { mergeSchedule, NextEpisode, SyncChanges } from "./watch-sync.merge";
@@ -23,14 +25,43 @@ export class WatchSyncService {
     private readonly lookup: WatchLookupService
   ) {}
 
-  /** Links an entry to a lookup result (also changes an existing link) and syncs it right away. */
-  async link(userId: string, id: string, externalId: string) {
+  /**
+   * Links an entry to a lookup result (also changes an existing link) and syncs it right away. The entry takes the type of the
+   * result, and what it is still missing (cover, platform, genres, release date, episode count) comes from the result. Anything the
+   * user typed or uploaded stays: own notes, watched episodes and an uploaded cover are never touched.
+   */
+  async link(userId: string, id: string, dto: LinkWatchItemDto) {
     const item = await this.findItem(userId, id);
-    assertSourceMatchesType(item.mediaType, externalId);
+    const mediaType = dto.mediaType ?? item.mediaType;
+    assertSourceMatchesType(mediaType, dto.externalId);
 
-    await this.prisma.watchItem.update({ data: { externalId, syncedAt: null }, where: { id } });
+    const data: Prisma.WatchItemUpdateInput = { externalId: dto.externalId, mediaType, syncedAt: null };
+    if (!item.platform && dto.platform) data.platform = dto.platform;
+    if (!item.releaseDate && dto.releaseDate) data.releaseDate = dto.releaseDate;
+    if (!item.totalEpisodes && dto.totalEpisodes) data.totalEpisodes = dto.totalEpisodes;
+    // A cover the entry already has (a link, or an uploaded one that starts with "/") is kept.
+    if (!item.coverUrl && dto.coverUrl) data.coverUrl = dto.coverUrl;
+    if (item.genres.length === 0) {
+      const genres = normalizeGenres(dto.genres ?? (await this.genresOf(userId, dto.externalId)));
+      if (genres.length > 0) data.genres = genres;
+    }
+
+    await this.prisma.watchItem.update({ data, where: { id } });
 
     return this.sync(userId, id, true);
+  }
+
+  /** Movies come without genres from the search, they are read with the same lookup the app uses for a picked movie. */
+  private async genresOf(userId: string, externalId: string): Promise<string[]> {
+    if (parseExternalId(externalId).source !== "IMDB") return [];
+
+    try {
+      return (await this.lookup.details(userId, externalId)).genres;
+    } catch (error) {
+      // Best effort: the link itself must not fail because Wikidata is slow, the genres can be added by hand later.
+      this.logger.warn(`Genres of ${externalId} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      return [];
+    }
   }
 
   /**

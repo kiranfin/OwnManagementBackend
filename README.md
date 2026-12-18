@@ -52,9 +52,14 @@ POST /api/auth/refresh
 POST /api/auth/logout
 GET /api/auth/me
 PATCH /api/auth/me
+POST /api/auth/me/avatar
+DELETE /api/auth/me/avatar
+GET /api/users/:id/avatar
 ```
 
 `PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees, and `pushSharedEnabled` (`true` by default) for push messages about the other member's changes. Both fields are optional, the response is the user with both.
+
+**Profile picture.** `POST /api/auth/me/avatar` takes a multipart upload (field `file`, JPEG, PNG or WebP, up to 2 MB; the app sends a 256 px square JPEG) and answers the user. `DELETE /api/auth/me/avatar` removes it and answers the user. The user, every `PersonRef` (todo, routine, market entries) and the household members carry `avatarUrl` (`/api/users/<id>/avatar?v=<ms>`, the query changes with every new picture so clients reload). `GET /api/users/:id/avatar` answers the bytes with `Cache-Control: private, max-age=86400` for the user and for members of the same household, 404 for everyone else and for users without a picture (the same answer, so it does not reveal who has one). The bytes live in `UserAvatar` (one row per user, deleted with the user); run `npm run prisma:deploy` for the migration `20261220090000_user_avatar`.
 
 `/api/auth/logout` and `/api/auth/me` require an access token:
 
@@ -163,7 +168,7 @@ Every task response has `householdId`, `shared`, `assignee` (`{ id, displayName 
 Movies, series and anime with seasons and episodes (`/api/watchlist`, entries, `seasons/:id`, `episodes/:id`, `genres`, `import`, `:id/cover`). `GET /api/watchlist/lookup?q=` searches IMDb (movies), TVMaze (series) and AniList (anime) without a key, `lookup/details` adds genres and the release date of a picked movie.
 
 **Sync.** An entry keeps the id of the picked result in `externalId` (`TVMAZE:44933`, `ANILIST:21`, `IMDB:tt0111161`, accepted by `POST /api/watchlist`, which syncs the new entry before it answers; if the source is down the entry is still created and the timer retries). The id must fit the media type (series TVMaze, anime AniList, movie IMDb), 400 otherwise.
-- `POST /api/watchlist/:id/link` `{ externalId }` sets or changes the id of an older entry and syncs at once.
+- `POST /api/watchlist/:id/link` `{ externalId, mediaType?, platform?, releaseDate?, totalEpisodes?, genres?, coverUrl? }` sets or changes the id of an older entry and syncs at once. The app sends the picked search result, so the entry also gets what the entry itself lacks: the media type is switched to the result's first, then only empty fields are filled (platform, release date, total episodes, genres, and the cover when there is none; an existing cover is kept). Genres of an IMDb result are read from the lookup details when the app did not send them. Filling is best effort, a failing source is logged and the link still works.
 - `POST /api/watchlist/:id/sync` syncs now (a second call within a minute answers the entry without asking the source). 400 without a link, 502 when the source is down. Both answer the entry with seasons and episodes.
 - Series: TVMaze `/shows/:id/episodes` (season, number, title, air time). Anime: AniList upcoming episodes with air time plus the aired ones without a date (none for long runners above 200 episodes), always season 1. Movies: the release date while it is unknown or still ahead.
 - Merge rules: episodes are matched by season and number. New ones are created with `synced: true`, only `synced` episodes get title and date updated, manual episodes are never touched, `watched` is never changed and nothing is deleted. `totalEpisodes` follows the source, `nextEpisodeAt` and `nextEpisodeLabel` ("Folge 7", "Staffel 2, Folge 7") name the next episode that airs.

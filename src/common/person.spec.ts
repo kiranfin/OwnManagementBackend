@@ -1,4 +1,4 @@
-import { displayNameOf, toPersonRef } from "./person";
+import { avatarUrlOf, displayNameOf, toPersonRef } from "./person";
 
 describe("displayNameOf", () => {
   it("uses the trimmed display name", () => {
@@ -13,10 +13,23 @@ describe("displayNameOf", () => {
 
 describe("toPersonRef", () => {
   it("drops the email from the public shape", () => {
-    expect(toPersonRef({ displayName: null, email: "lea@example.com", id: "u1" })).toEqual({ displayName: "lea", id: "u1" });
+    expect(toPersonRef({ avatar: null, displayName: null, email: "lea@example.com", id: "u1" })).toEqual({ avatarUrl: null, displayName: "lea", id: "u1" });
+  });
+
+  it("adds the versioned path of the profile picture", () => {
+    const updatedAt = new Date("2030-01-01T00:00:00Z");
+
+    expect(toPersonRef({ avatar: { updatedAt }, displayName: "Lea", email: "lea@example.com", id: "u1" })?.avatarUrl).toBe(`/users/u1/avatar?v=${updatedAt.getTime()}`);
   });
 
   it("keeps null for nobody", () => {
     expect(toPersonRef(null)).toBeNull();
+  });
+});
+
+describe("avatarUrlOf", () => {
+  it("is null without a picture", () => {
+    expect(avatarUrlOf("u1", null)).toBeNull();
+    expect(avatarUrlOf("u1", undefined)).toBeNull();
   });
 });

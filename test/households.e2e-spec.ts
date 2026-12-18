@@ -60,6 +60,23 @@ describe("Shared household (e2e)", () => {
     expect(done.body.lastCompletedBy).toMatchObject({ id: kiran.id });
   });
 
+  it("shows a profile picture to the household partner only", async () => {
+    const server = app.getHttpServer();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+    const me = await request(server).post("/api/auth/me/avatar").set(bearer(lea)).attach("file", png, { contentType: "image/png", filename: "me.png" }).expect(201);
+    expect(me.body.avatarUrl).toMatch(new RegExp(`^/users/${lea.id}/avatar\\?v=\\d+$`));
+
+    await request(server).get(`/api/users/${lea.id}/avatar`).set(bearer(kiran)).expect(200).expect("Content-Type", /image\/png/);
+    await request(server).get(`/api/users/${lea.id}/avatar`).set(bearer(stranger)).expect(404);
+
+    const household = await request(server).get("/api/households/me").set(bearer(kiran)).expect(200);
+    expect(household.body.members).toEqual(expect.arrayContaining([expect.objectContaining({ avatarUrl: me.body.avatarUrl, id: lea.id })]));
+
+    await request(server).delete("/api/auth/me/avatar").set(bearer(lea)).expect(200);
+    await request(server).get(`/api/users/${lea.id}/avatar`).set(bearer(kiran)).expect(404);
+  });
+
   it("serves the public invite page outside the api prefix", async () => {
     const response = await request(app.getHttpServer()).get("/join/abc234").expect(200);
 

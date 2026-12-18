@@ -1,7 +1,9 @@
 import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService, JwtSignOptions } from "@nestjs/jwt";
+import { Prisma } from "@prisma/client";
 import { compare, hash } from "bcryptjs";
+import { avatarUrlOf } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
@@ -11,6 +13,7 @@ import { AuthenticatedUser } from "./types/authenticated-user.type";
 import { JwtPayload } from "./types/jwt-payload.type";
 
 type AuthUser = {
+  avatarUrl: string | null;
   id: string;
   email: string;
   displayName: string | null;
@@ -43,11 +46,12 @@ export class AuthService {
       select: this.userSelect()
     });
 
-    return this.createAuthResponse(user);
+    return this.createAuthResponse(this.toAuthUser(user));
   }
 
   async login(dto: LoginDto) {
     const user = await this.prisma.user.findUnique({
+      include: { avatar: { select: { updatedAt: true } } },
       where: { email: dto.email.toLowerCase() }
     });
 
@@ -62,6 +66,7 @@ export class AuthService {
     }
 
     return this.createAuthResponse({
+      avatarUrl: avatarUrlOf(user.id, user.avatar),
       displayName: user.displayName,
       email: user.email,
       id: user.id
@@ -71,6 +76,7 @@ export class AuthService {
   async refresh(refreshToken: string) {
     const payload = await this.verifyRefreshToken(refreshToken);
     const user = await this.prisma.user.findUnique({
+      include: { avatar: { select: { updatedAt: true } } },
       where: { id: payload.sub }
     });
 
@@ -85,6 +91,7 @@ export class AuthService {
     }
 
     return this.createAuthResponse({
+      avatarUrl: avatarUrlOf(user.id, user.avatar),
       displayName: user.displayName,
       email: user.email,
       id: user.id
@@ -110,15 +117,17 @@ export class AuthService {
       throw new UnauthorizedException("User not found");
     }
 
-    return user;
+    return this.toAuthUser(user);
   }
 
   async updateMe(userId: string, dto: UpdateProfileDto) {
-    return this.prisma.user.update({
+    const user = await this.prisma.user.update({
       data: { displayName: dto.displayName, pushSharedEnabled: dto.pushSharedEnabled },
       select: this.userSelect(),
       where: { id: userId }
     });
+
+    return this.toAuthUser(user);
   }
 
   async verifyAccessToken(token: string): Promise<AuthenticatedUser> {
@@ -186,8 +195,14 @@ export class AuthService {
     }
   }
 
+  /** The user as the app gets it: the stored avatar row becomes the path of the picture. */
+  private toAuthUser({ avatar, ...user }: Prisma.UserGetPayload<{ select: ReturnType<AuthService["userSelect"]> }>) {
+    return { ...user, avatarUrl: avatarUrlOf(user.id, avatar) };
+  }
+
   private userSelect() {
     return {
+      avatar: { select: { updatedAt: true } },
       displayName: true,
       email: true,
       id: true,
