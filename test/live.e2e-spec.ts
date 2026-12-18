@@ -4,7 +4,10 @@ import { WebSocket } from "ws";
 import { bearer, createTestApp, registerUser, TestUser } from "./test-app";
 
 /** The overview with the new server is held back up to the 5 second push window, longer than the default test timeout. */
-const LIVE_TEST_TIMEOUT_MS = 15_000;
+const LIVE_TEST_TIMEOUT_MS = 30_000;
+/** How long `next` waits for a message. Well over the push window, so a slow CI machine does not end it early. */
+const MESSAGE_WAIT_MS = 15_000;
+const POLL_MS = 100;
 
 type LiveMessage = { type: string; [key: string]: unknown };
 
@@ -27,12 +30,12 @@ describe("Live socket (e2e)", () => {
     });
 
     const next = async (matches: (message: LiveMessage) => boolean): Promise<LiveMessage> => {
-      for (let tries = 0; tries < 50; tries += 1) {
+      for (let tries = 0; tries < MESSAGE_WAIT_MS / POLL_MS; tries += 1) {
         const found = received.find(matches);
         if (found) return found;
         await new Promise<void>((resolve) => {
           waiting.push(resolve);
-          setTimeout(resolve, 100);
+          setTimeout(resolve, POLL_MS);
         });
       }
       throw new Error("message did not arrive");
