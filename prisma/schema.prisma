@@ -47,6 +47,8 @@ model User {
   uniCourses               UniCourse[]
   uniEvents                UniEvent[]
   iliasLinks               IliasLink[]
+  servers                  Server[]
+  serverConnectCodes       ServerConnectCode[]
 }
 
 model Category {
@@ -715,22 +717,139 @@ enum WatchStatus {
   DROPPED
 }
 
-/// Server module: a backend whose health endpoint is checked every minute. Not per user, the module is owner only.
+/// Server module: one machine of one user with its own agent. Provider, location and address are free text.
+/// Services, samples and checks belong to a user through their server.
+model Server {
+  id              String    @id @default(cuid())
+  userId          String
+  name            String
+  /// Up to three characters for the tag tile in the app.
+  short           String
+  /// Tag colour key: blue, teal, plum, amber, green, red or stone.
+  color           String    @default("blue")
+  provider        String?
+  location        String?
+  address         String?
+  sortOrder       Int       @default(0)
+  /// sha256 hex of the agent token. The token itself is shown once and never stored.
+  agentTokenHash  String?   @unique
+  /// sha256 hex of `/etc/machine-id`: the same machine connecting again reconnects this server instead of adding one.
+  machineIdHash   String?
+  /// The connect code the agent enrolled with, so the app can show what a code connected. Null once the code is gone.
+  connectCodeId   String?
+  agentVersion    String?
+  lastSeenAt      DateTime?
+  /// hostname, os, kernel, cpuCount, memTotal, diskTotal, bootedAt as the agent reports them.
+  info            Json?
+  /// Month of the traffic counters, "2026-12". The counters restart when it changes.
+  trafficMonth    String?
+  trafficInBytes  BigInt    @default(0)
+  trafficOutBytes BigInt    @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectCode ServerConnectCode?  @relation("EnrolledWith", fields: [connectCodeId], references: [id], onDelete: SetNull)
+  boundCodes  ServerConnectCode[] @relation("BoundTo")
+  services    MonitoredService[]
+  samples     ServerSample[]
+
+  @@unique([userId, machineIdHash])
+  @@index([userId])
+  @@index([connectCodeId])
+}
+
+/// The code in "curl .../api/agent/i/<code> | sudo bash". Only its hash is stored. A code without `serverId` connects one
+/// new server with the name and address the user entered, a bound one ("Erneut verbinden") replaces the agent of exactly
+/// one server (its name and address are copied here).
+model ServerConnectCode {
+  id         String   @id @default(cuid())
+  userId     String
+  codeHash   String   @unique
+  serverId   String?
+  /// What the user calls the server, and the IP or domain they entered.
+  name       String
+  address    String
+  /// The IPs the address pointed to when the code was made, to tell whether the install came from that address.
+  resolved   String[]
+  /// open, started (script fetched), failed (script reported an error), enrolled (token handed out), reporting (first report).
+  stage      String   @default("open")
+  /// Key of the reason the script reported, see `connect-stage.ts`.
+  failReason String?
+  expiresAt  DateTime
+  maxUses    Int
+  uses       Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  server   Server?  @relation("BoundTo", fields: [serverId], references: [id], onDelete: Cascade)
+  enrolled Server[] @relation("EnrolledWith")
+
+  @@index([userId])
+  @@index([serverId])
+}
+
+/// One row per server and minute (average of the reports in that minute). Kept for 7 days.
+model ServerSample {
+  serverId  String
+  /// Start of the minute.
+  at        DateTime
+  /// Percent, 0 to 100.
+  cpu       Float?
+  memUsed   Float?
+  memTotal  Float?
+  diskUsed  Float?
+  diskTotal Float?
+  /// Bytes per second.
+  netIn     Float?
+  netOut    Float?
+  load1     Float?
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, at])
+  @@index([at])
+}
+
 model MonitoredService {
   id        String   @id @default(cuid())
+  serverId  String
   name      String
-  healthUrl String
-  /// "2xx", "200" or "json" (2xx plus status ok in the JSON body).
+  /// "http", "minecraft", "tcp", "systemd" or "docker", see `src/server/check-target.ts`.
+  kind      String   @default("http")
+  /// What is checked, by kind: a URL, `host:port`, a systemd unit or a container name. The column kept its old name.
+  target    String   @map("healthUrl")
+  /// `followRedirects`, `certWarnDays`, `trackPlayers`, `restartWarnPerHour`, see `src/server/check-options.ts`.
+  options   Json?
+  /// "2xx", "200" or "json" (2xx plus status ok in the JSON body), only read by the "http" kind.
   expect    String   @default("2xx")
   timeoutMs Int      @default(5000)
   enabled   Boolean  @default(true)
-  /// "self" (this backend), "manual" or "discovered".
+  /// "manual" or "discovered".
   source    String   @default("manual")
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  server Server             @relation(fields: [serverId], references: [id], onDelete: Cascade)
   checks ServiceCheck[]
+  days   ServiceUptimeDay[]
+
+  @@index([serverId])
+}
+
+/// Check counts per service and day. Kept for 35 days, feeds the 30 day bars (the checks themselves stay 7 days).
+model ServiceUptimeDay {
+  serviceId  String
+  day        DateTime @db.Date
+  checks     Int      @default(0)
+  okChecks   Int      @default(0)
+  slowChecks Int      @default(0)
+
+  service MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, day])
+  @@index([day])
 }
 
 /// One health check result. Kept for 7 days.
@@ -745,6 +864,8 @@ model ServiceCheck {
   reason         String?
   error          String?
   processRunning Boolean?
+  /// Extra facts of the kind (players, version, certificate end, restarts, memory), see `CheckDetails` in `server.types.ts`.
+  details        Json?
 
   service MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 
@@ -752,7 +873,7 @@ model ServiceCheck {
   @@index([checkedAt])
 }
 
-/// Discovered services the owner chose to ignore, by key ("port:4100", "docker:name").
+/// Discovered services a user chose to ignore, by key ("<serverId>:port:4100", "<serverId>:docker:name").
 model DismissedDiscovery {
   key       String   @id
   createdAt DateTime @default(now())
@@ -885,22 +1006,22 @@ model UniSettings {
 }
 
 model UniCourse {
-  id           String    @id @default(cuid())
-  userId       String
+  id               String    @id @default(cuid())
+  userId           String
   /// Course id of C@MPUS (`pStpSpNr`). null for a course created by hand.
-  campusId     String?
-  title        String
+  campusId         String?
+  title            String
   /// Title in the comparable form of `normalizeTitle`, used to match feeds against each other.
-  normTitle    String
+  normTitle        String
   /// C@MPUS course ids of courses that were merged into this one, so the next sync keeps adding their dates here.
-  mergedCampusIds  String[] @default([])
+  mergedCampusIds  String[]  @default([])
   /// Comparable titles of merged courses, for exams and ILIAS courses that name them.
-  mergedNormTitles String[] @default([])
-  abbreviation String
-  color        UniColor
+  mergedNormTitles String[]  @default([])
+  abbreviation     String
+  color            UniColor
   /// The user said this course has no submissions, so the app stops warning about missing deadlines.
-  noDeadlines  Boolean   @default(false)
-  archivedAt   DateTime?
+  noDeadlines      Boolean   @default(false)
+  archivedAt       DateTime?
 
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   events     UniEvent[]

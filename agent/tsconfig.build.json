@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "removeComments": true,
+    "types": ["node"]
+  },
+  "exclude": ["dist", "**/*.spec.ts"]
+}

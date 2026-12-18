@@ -7,7 +7,7 @@ import tseslint from "typescript-eslint";
  * nobody awaits or values typed as any that slip through.
  */
 export default tseslint.config(
-  { ignores: ["dist/", "coverage/", "node_modules/", "eslint.config.mjs"] },
+  { ignores: ["dist/", "agent/dist/", "coverage/", "node_modules/", "eslint.config.mjs"] },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,
   {

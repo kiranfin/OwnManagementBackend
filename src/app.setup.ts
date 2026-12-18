@@ -1,4 +1,5 @@
 import { INestApplication, ValidationPipe } from "@nestjs/common";
+import { WsAdapter } from "@nestjs/platform-ws";
 import compression from "compression";
 import { INVITE_LINK_PATH } from "./households/household-code";
 
@@ -15,6 +16,8 @@ export function configureApp(app: INestApplication) {
   app.use(compression({ threshold: COMPRESSION_THRESHOLD_BYTES }));
   // The invite page is opened by people in a browser, so it lives at the root and not under /api.
   app.setGlobalPrefix("api", { exclude: [`${INVITE_LINK_PATH}/:code`] });
+  // The live socket (`src/live`) speaks plain WebSocket, not Socket.IO.
+  app.useWebSocketAdapter(new WsAdapter(app));
   app.useGlobalPipes(
     new ValidationPipe({
       forbidNonWhitelisted: true,

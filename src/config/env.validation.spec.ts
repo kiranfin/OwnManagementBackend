@@ -12,7 +12,6 @@ describe("validateEnv", () => {
       JWT_ACCESS_EXPIRES_IN: "15m",
       JWT_REFRESH_EXPIRES_IN: "7d",
       NODE_ENV: "development",
-      OWNER_EMAILS: [],
       PORT: 3000,
       PUBLIC_BASE_URL: undefined
     });
@@ -28,26 +27,20 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...base, PORT: "abc" })).toThrow("PORT");
   });
 
-  it("normalizes owner emails to a lower case list", () => {
-    expect(validateEnv({ ...base, OWNER_EMAILS: " Kiran@Example.com, ,lea@example.com" }).OWNER_EMAILS).toEqual([
-      "kiran@example.com",
-      "lea@example.com"
-    ]);
+  it("strips the trailing slash of PUBLIC_BASE_URL and keeps a prefix the reverse proxy serves the backend under", () => {
+    expect(validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/" }).PUBLIC_BASE_URL).toBe("https://api.example.com");
+    expect(validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com/ownmanagement/" }).PUBLIC_BASE_URL).toBe("https://example.com/ownmanagement");
   });
 
-  it("strips the trailing slash of PUBLIC_BASE_URL and rejects a path", () => {
-    expect(validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/" }).PUBLIC_BASE_URL).toBe("https://api.example.com");
-    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://api.example.com/api" })).toThrow("PUBLIC_BASE_URL");
+  it("rejects a PUBLIC_BASE_URL with a query, a fragment or no host", () => {
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com?x=1" })).toThrow("PUBLIC_BASE_URL");
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "https://example.com/app#top" })).toThrow("PUBLIC_BASE_URL");
+    expect(() => validateEnv({ ...base, PUBLIC_BASE_URL: "example.com" })).toThrow("PUBLIC_BASE_URL");
   });
 
   it("defaults APP_TIME_ZONE to Europe/Berlin and rejects an unknown zone", () => {
     expect(validateEnv(base).APP_TIME_ZONE).toBe("Europe/Berlin");
     expect(validateEnv({ ...base, APP_TIME_ZONE: "UTC" }).APP_TIME_ZONE).toBe("UTC");
     expect(() => validateEnv({ ...base, APP_TIME_ZONE: "Mars/Base" })).toThrow("APP_TIME_ZONE");
-  });
-
-  it("parses HETZNER_SERVER_ID and rejects non integers", () => {
-    expect(validateEnv({ ...base, HETZNER_SERVER_ID: "42" }).HETZNER_SERVER_ID).toBe(42);
-    expect(() => validateEnv({ ...base, HETZNER_SERVER_ID: "1.5" })).toThrow("HETZNER_SERVER_ID");
   });
 });

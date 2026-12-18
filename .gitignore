@@ -32,3 +32,6 @@ Thumbs.db
 /AGENTS.md
 /CHANGELOG.md
 /CLAUDE.md
+
+# Built agent, served to the install script
+/agent/dist/
