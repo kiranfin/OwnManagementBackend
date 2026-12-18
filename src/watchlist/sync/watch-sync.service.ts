@@ -26,9 +26,10 @@ export class WatchSyncService {
   ) {}
 
   /**
-   * Links an entry to a lookup result (also changes an existing link) and syncs it right away. The entry takes the type of the
-   * result, and what it is still missing (cover, platform, genres, release date, episode count) comes from the result. Anything the
-   * user typed or uploaded stays: own notes, watched episodes and an uploaded cover are never touched.
+   * Links an entry to a lookup result (also changes an existing link) and syncs it right away. It works like creating a new
+   * entry from the result, only on the old one: type, cover, platform, genres, release date and episode count are overwritten
+   * with what the result knows (fields the result does not know stay). Title, notes, status, rating, progress and watched
+   * episodes are never touched. A cover that was uploaded is replaced by the one of the result.
    */
   async link(userId: string, id: string, dto: LinkWatchItemDto) {
     const item = await this.findItem(userId, id);
@@ -36,16 +37,16 @@ export class WatchSyncService {
     assertSourceMatchesType(mediaType, dto.externalId);
 
     const data: Prisma.WatchItemUpdateInput = { externalId: dto.externalId, mediaType, syncedAt: null };
-    if (!item.platform && dto.platform) data.platform = dto.platform;
-    if (!item.releaseDate && dto.releaseDate) data.releaseDate = dto.releaseDate;
-    if (!item.totalEpisodes && dto.totalEpisodes) data.totalEpisodes = dto.totalEpisodes;
-    // A cover the entry already has (a link, or an uploaded one that starts with "/") is kept.
-    if (!item.coverUrl && dto.coverUrl) data.coverUrl = dto.coverUrl;
-    if (item.genres.length === 0) {
-      const genres = normalizeGenres(dto.genres ?? (await this.genresOf(userId, dto.externalId)));
-      if (genres.length > 0) data.genres = genres;
-    }
+    if (dto.platform) data.platform = dto.platform;
+    // Prisma only takes a full timestamp, the app sends the day (`2020-05-01`).
+    if (dto.releaseDate) data.releaseDate = new Date(dto.releaseDate);
+    if (dto.totalEpisodes) data.totalEpisodes = dto.totalEpisodes;
+    if (dto.coverUrl) data.coverUrl = dto.coverUrl;
+    const genres = normalizeGenres(dto.genres ?? (await this.genresOf(userId, dto.externalId)));
+    if (genres.length > 0) data.genres = genres;
 
+    // An uploaded cover is replaced by the one of the result, the stored image would otherwise be orphaned.
+    if (dto.coverUrl) await this.prisma.watchCover.deleteMany({ where: { watchItemId: id } });
     await this.prisma.watchItem.update({ data, where: { id } });
 
     return this.sync(userId, id, true);

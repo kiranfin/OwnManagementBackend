@@ -18,17 +18,18 @@ const ITEM = {
 function setup(item: Partial<typeof ITEM> = {}, details = jest.fn().mockResolvedValue({ genres: ["Drama"], releaseDate: null })) {
   const update = jest.fn().mockResolvedValue({});
   const findFirst = jest.fn().mockResolvedValue({ ...ITEM, ...item });
-  const prisma = { watchItem: { findFirst, update } } as unknown as PrismaService;
+  const deleteCover = jest.fn().mockResolvedValue({ count: 0 });
+  const prisma = { watchCover: { deleteMany: deleteCover }, watchItem: { findFirst, update } } as unknown as PrismaService;
   const service = new WatchSyncService(prisma, { details } as unknown as WatchLookupService);
   const sync = jest.spyOn(service, "sync").mockResolvedValue({} as never);
 
-  return { details, service, sync, update };
+  return { deleteCover, details, service, sync, update };
 }
 
 const dto = (fields: Partial<LinkWatchItemDto> = {}): LinkWatchItemDto => ({ externalId: "TVMAZE:44933", ...fields });
 
 describe("WatchSyncService.link", () => {
-  it("fills everything the entry is still missing from the result and syncs", async () => {
+  it("fills the entry from the result and syncs, the release date becomes a timestamp", async () => {
     const { service, sync, update } = setup();
 
     await service.link("user-1", "item-1", dto({ coverUrl: "https://img.example/poster.jpg", genres: ["Krimi", " krimi ", "Drama"], platform: "Netflix", releaseDate: "2020-05-01", totalEpisodes: 12 }));
@@ -40,7 +41,7 @@ describe("WatchSyncService.link", () => {
         genres: ["Krimi", "Drama"],
         mediaType: MediaType.SERIES,
         platform: "Netflix",
-        releaseDate: "2020-05-01",
+        releaseDate: new Date("2020-05-01"),
         syncedAt: null,
         totalEpisodes: 12
       },
@@ -49,12 +50,34 @@ describe("WatchSyncService.link", () => {
     expect(sync).toHaveBeenCalledWith("user-1", "item-1", true);
   });
 
-  it("keeps an uploaded cover, a typed platform, genres and the release date", async () => {
-    const { service, update } = setup({ coverUrl: "/watchlist/item-1/cover?v=1", genres: ["Eigenes"], platform: "Disney+", releaseDate: new Date("2019-01-01"), totalEpisodes: 8 });
+  it("overwrites cover, platform, genres, release date and episode count the entry already has", async () => {
+    const { deleteCover, service, update } = setup({ coverUrl: "/watchlist/item-1/cover?v=1", genres: ["Eigenes"], platform: "Disney+", releaseDate: new Date("2019-01-01"), totalEpisodes: 8 });
 
     await service.link("user-1", "item-1", dto({ coverUrl: "https://img.example/poster.jpg", genres: ["Krimi"], platform: "Netflix", releaseDate: "2020-05-01", totalEpisodes: 12 }));
 
+    expect(update).toHaveBeenCalledWith({
+      data: {
+        coverUrl: "https://img.example/poster.jpg",
+        externalId: "TVMAZE:44933",
+        genres: ["Krimi"],
+        mediaType: MediaType.SERIES,
+        platform: "Netflix",
+        releaseDate: new Date("2020-05-01"),
+        syncedAt: null,
+        totalEpisodes: 12
+      },
+      where: { id: "item-1" }
+    });
+    expect(deleteCover).toHaveBeenCalledWith({ where: { watchItemId: "item-1" } });
+  });
+
+  it("keeps what the result does not know and the stored cover when the result has none", async () => {
+    const { deleteCover, service, update } = setup({ coverUrl: "/watchlist/item-1/cover?v=1", genres: ["Eigenes"], platform: "Disney+", releaseDate: new Date("2019-01-01"), totalEpisodes: 8 }, jest.fn().mockResolvedValue({ genres: [], releaseDate: null }));
+
+    await service.link("user-1", "item-1", dto({ genres: [] }));
+
     expect(update).toHaveBeenCalledWith({ data: { externalId: "TVMAZE:44933", mediaType: MediaType.SERIES, syncedAt: null }, where: { id: "item-1" } });
+    expect(deleteCover).not.toHaveBeenCalled();
   });
 
   it("switches the entry to the type of the result instead of rejecting it", async () => {
