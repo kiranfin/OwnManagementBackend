@@ -3,13 +3,13 @@ import { Prisma, ServerConnectCode } from "@prisma/client";
 import { LiveHubService } from "../live/live-hub.service";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentCommandsService } from "./agent-commands.service";
-import { generateAgentToken, hashAgentToken } from "./agent-token";
 import { AddressMatch, ConnectEvent, ConnectStage, failReasonText, matchSource, nextStage } from "./connect-stage";
 import { connectCommand, formatConnectCode, generateConnectCode, hashConnectCode, isValidConnectCode, normalizeConnectCode } from "./connect-code";
-import { CreateConnectDto, EnrollDto, EnrollHintsDto } from "./dto/connect.dto";
+import { CreateConnectDto, EnrollDto } from "./dto/connect.dto";
 import { checkAddress } from "./server-address";
 import { ServerChanges } from "./server-changes";
-import { pickColor, pickShort, providerFromHints } from "./server-naming";
+import { ServerLiveStore } from "./server-live.store";
+import { Enrolled, connectServer } from "./server-enroll";
 
 const CODE_MINUTES = 60;
 const CODE_MAX_USES = 1;
@@ -50,7 +50,8 @@ export class ServerConnectService {
     private readonly changes: ServerChanges,
     private readonly commands: AgentCommandsService,
     private readonly hub: LiveHubService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly store: ServerLiveStore
   ) {}
 
   /**
@@ -162,68 +163,41 @@ export class ServerConnectService {
   }
 
   /**
-   * Trades a code for an agent token. The use is counted with a conditional update, so two servers enrolling at the same
-   * moment cannot both get through. The machine id decides between "same server again" and "a new server".
+   * Trades a code for the token of the machine's agent. The use is counted with a conditional update, so two servers
+   * enrolling at the same moment cannot both get through. The agent is reused when the script proves it owns it (see
+   * `connectServer`), so several accounts can share one agent, each with its own server.
    */
   async enroll(dto: EnrollDto, sourceIp?: string): Promise<EnrollAnswer> {
     const code = await this.findCode(dto.code);
     if (!code) throw new GoneException(EXPIRED_MESSAGE);
 
-    const answer = await this.prisma.$transaction(async (tx) => {
+    const enrolled = await this.prisma.$transaction(async (tx) => {
       const claimed = await tx.serverConnectCode.updateMany({
         data: { failReason: null, stage: "enrolled", uses: { increment: 1 } },
         where: { expiresAt: { gt: new Date() }, id: code.id, uses: { lt: code.maxUses } }
       });
       if (claimed.count === 0) throw new GoneException(EXPIRED_MESSAGE);
 
-      const token = generateAgentToken();
-      const server = await this.connectServer(tx, code, hashAgentToken(dto.machineId), token, dto.hints);
-
-      return { name: server.name, serverId: server.id, token };
+      return connectServer(tx, code, { existingToken: dto.existingToken, hints: dto.hints, machineId: dto.machineId });
     });
 
-    this.afterEnroll(code, answer, matchSource(sourceIp, code.resolved));
-    return answer;
+    this.afterEnroll(code, enrolled, matchSource(sourceIp, code.resolved));
+    return { name: enrolled.server.name, serverId: enrolled.server.id, token: enrolled.token };
   }
 
-  private afterEnroll(code: ServerConnectCode, answer: EnrollAnswer, match: AddressMatch | null) {
+  private afterEnroll(code: ServerConnectCode, enrolled: Enrolled, match: AddressMatch | null) {
+    const { agentId, removedAgentIds, server, userIds } = enrolled;
+
+    for (const id of removedAgentIds) this.store.forgetAgent(id);
     this.remember(code.id, match);
-    this.publish(code.userId, code.id, "enrolled", null, { id: answer.serverId, name: answer.name });
-    this.changes.notify(code.userId);
+    this.publish(code.userId, code.id, "enrolled", null, { id: server.id, name: server.name });
+    // Every account on the agent gets the hint that it is shared, so they are all told, not only the one that enrolled.
+    for (const userId of new Set([code.userId, ...userIds])) this.changes.notify(userId);
 
     // Asks for a scan right away, so the backends are there when the app reaches the last step. The agent also scans once
     // at its start, this only helps when it is already polling.
-    this.commands.request({ id: answer.serverId, name: answer.name }, { type: "discover" }).catch((error: unknown) => {
+    this.commands.request({ agentId, name: server.name }, { type: "discover" }).catch((error: unknown) => {
       this.logger.debug(`No scan right after enroll: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  }
-
-  private async connectServer(tx: Prisma.TransactionClient, code: ServerConnectCode, machineIdHash: string, token: string, hints: EnrollHintsDto) {
-    const tokenData = { agentTokenHash: hashAgentToken(token), connectCodeId: code.id, machineIdHash };
-    const sameMachine = await tx.server.findFirst({ where: { machineIdHash, userId: code.userId } });
-
-    if (code.serverId) {
-      if (sameMachine && sameMachine.id !== code.serverId) {
-        throw new ConflictException(`Dieser Rechner ist schon als ${sameMachine.name} verbunden, nimm dort „Erneut verbinden“`);
-      }
-      return tx.server.update({ data: tokenData, where: { id: code.serverId } });
-    }
-
-    if (sameMachine) return tx.server.update({ data: tokenData, where: { id: sameMachine.id } });
-
-    const existing = await tx.server.findMany({ orderBy: { sortOrder: "desc" }, select: { color: true, short: true, sortOrder: true }, where: { userId: code.userId } });
-
-    return tx.server.create({
-      data: {
-        ...tokenData,
-        address: code.address,
-        color: pickColor(existing.map((entry) => entry.color)),
-        name: code.name,
-        provider: providerFromHints(hints.vendor, hints.model),
-        short: pickShort(code.name, existing.map((entry) => entry.short)),
-        sortOrder: (existing[0]?.sortOrder ?? 0) + 1,
-        userId: code.userId
-      }
     });
   }
 

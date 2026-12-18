@@ -43,15 +43,21 @@ export class ServersService {
     return server;
   }
 
-  /** Deletes the server with its backends and history (cascade) and the discoveries the user dismissed for it. */
+  /**
+   * Deletes the server with its backends and history (cascade) and the discoveries the user dismissed for it. The agent
+   * on the machine goes with it when no account is left that uses it, otherwise the other accounts keep it.
+   */
   async remove(userId: string, id: string) {
-    await this.get(userId, id);
+    const server = await this.get(userId, id);
 
-    await this.prisma.$transaction([
-      this.prisma.dismissedDiscovery.deleteMany({ where: { key: { startsWith: `${id}:` } } }),
-      this.prisma.server.delete({ where: { id } })
-    ]);
+    const agentRemoved = await this.prisma.$transaction(async (tx) => {
+      await tx.dismissedDiscovery.deleteMany({ where: { key: { startsWith: `${id}:` } } });
+      await tx.server.delete({ where: { id } });
+      return (await tx.serverAgent.deleteMany({ where: { id: server.agentId, servers: { none: {} } } })).count > 0;
+    });
+
     this.store.forget(id);
+    if (agentRemoved) this.store.forgetAgent(server.agentId);
     this.changes.notify(userId);
     return { success: true as const };
   }

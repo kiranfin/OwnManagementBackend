@@ -2,10 +2,13 @@ import { CanActivate, ExecutionContext, Injectable, UnauthorizedException, creat
 import { PrismaService } from "../prisma/prisma.service";
 import { bearerToken, hashAgentToken } from "./agent-token";
 
-/** The server an agent token belongs to, put on the request by `AgentTokenGuard`. */
+/** One account's server on the machine of an agent. */
 export type AgentServer = { id: string; name: string; userId: string; connectCodeId: string | null };
 
-type AgentRequest = { headers: { authorization?: string }; agentServer?: AgentServer };
+/** The agent a token belongs to with the servers of every account it reports for, put on the request by `AgentTokenGuard`. */
+export type AgentIdentity = { agentId: string; servers: AgentServer[] };
+
+type AgentRequest = { headers: { authorization?: string }; agentIdentity?: AgentIdentity };
 
 /** Agents do not have a user account: the token in the header is their only identity. */
 @Injectable()
@@ -18,21 +21,22 @@ export class AgentTokenGuard implements CanActivate {
 
     if (!token) throw new UnauthorizedException("Agent-Token fehlt");
 
-    const server = await this.prisma.server.findUnique({
-      select: { connectCodeId: true, id: true, name: true, userId: true },
-      where: { agentTokenHash: hashAgentToken(token) }
+    const agent = await this.prisma.serverAgent.findUnique({
+      select: { id: true, servers: { orderBy: { createdAt: "asc" }, select: { connectCodeId: true, id: true, name: true, userId: true } } },
+      where: { tokenHash: hashAgentToken(token) }
     });
 
-    if (!server) throw new UnauthorizedException("Agent-Token ungültig");
+    // An agent whose last server was removed has nothing left to report for: it is treated like an unknown token.
+    if (!agent?.servers.length) throw new UnauthorizedException("Agent-Token ungültig");
 
-    request.agentServer = server;
+    request.agentIdentity = { agentId: agent.id, servers: agent.servers };
     return true;
   }
 }
 
-/** The server of the authenticated agent, in controller methods behind `AgentTokenGuard`. */
-export const CurrentAgentServer = createParamDecorator((_data: unknown, context: ExecutionContext): AgentServer => {
+/** The authenticated agent, in controller methods behind `AgentTokenGuard`. */
+export const CurrentAgent = createParamDecorator((_data: unknown, context: ExecutionContext): AgentIdentity => {
   const request = context.switchToHttp().getRequest<AgentRequest>();
-  if (!request.agentServer) throw new UnauthorizedException("Agent-Token fehlt");
-  return request.agentServer;
+  if (!request.agentIdentity) throw new UnauthorizedException("Agent-Token fehlt");
+  return request.agentIdentity;
 });

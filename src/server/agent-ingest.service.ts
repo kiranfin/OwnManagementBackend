@@ -7,7 +7,7 @@ import { AgentCommandsService } from "./agent-commands.service";
 import { CheckPayload, checkPayload } from "./agent-payload";
 import { needsNewerAgent } from "./agent-state";
 import { optionsOf } from "./check-options";
-import { AgentServer } from "./agent-token.guard";
+import { AgentIdentity } from "./agent-token.guard";
 import { AgentReportDto, CheckReportDto, DiscoveredReportDto } from "./dto/agent.dto";
 import { ServerChanges } from "./server-changes";
 import { ServerConnectService } from "./server-connect.service";
@@ -46,22 +46,30 @@ export class AgentIngestService {
     private readonly store: ServerLiveStore
   ) {}
 
-  async handleReport(server: AgentServer, report: AgentReportDto): Promise<AgentReportAnswer> {
+  /**
+   * One report is the machine's: the stats are computed once and written to the server row of every account that shares
+   * this agent. Checks, scans and the services sent back stay per server, so an account never sees another's backends.
+   */
+  async handleReport(agent: AgentIdentity, report: AgentReportDto): Promise<AgentReportAnswer> {
     const now = new Date();
+    const serverIds = agent.servers.map((server) => server.id);
 
-    await this.recordStats(server.id, report, now);
-    await this.recordChecks(server.id, report.checks);
+    await this.recordStats(agent, report, now);
+    await this.recordChecks(serverIds, report.checks);
 
-    if (report.discovered) this.store.setScan(server.id, report.discovered.map((entry) => toDiscovered(server.id, entry)));
-    for (const answer of report.results ?? []) this.commands.complete(server.id, answer.commandId, answer.result ?? null);
+    if (report.discovered) {
+      const discovered = report.discovered;
+      for (const server of agent.servers) this.store.setScan(server.id, discovered.map((entry) => toDiscovered(server.id, entry)));
+    }
+    for (const answer of report.results ?? []) this.commands.complete(agent.agentId, answer.commandId, answer.result ?? null);
 
-    await this.connect.firstReport(server);
-    this.changes.notify(server.userId);
+    for (const server of agent.servers) await this.connect.firstReport(server);
+    for (const userId of new Set(agent.servers.map((server) => server.userId))) this.changes.notify(userId);
 
     const services = await this.prisma.monitoredService.findMany({
       orderBy: { sortOrder: "asc" },
       select: { expect: true, id: true, kind: true, options: true, target: true, timeoutMs: true },
-      where: { enabled: true, serverId: server.id }
+      where: { enabled: true, serverId: { in: serverIds } }
     });
 
     return {
@@ -85,10 +93,10 @@ export class AgentIngestService {
   }
 
   /**
-   * Stores check results of services that really belong to `serverId` (an agent cannot write for another server)
-   * and counts them into the day totals behind the 30 day bars.
+   * Stores check results of services that really belong to one of `serverIds` (the servers of the reporting agent, it
+   * cannot write for any other) and counts them into the day totals behind the 30 day bars.
    */
-  async recordChecks(serverId: string, checks: CheckReportDto[]) {
+  async recordChecks(serverIds: string[], checks: CheckReportDto[]) {
     const now = Date.now();
     const fresh = checks.filter((check) => {
       const age = now - new Date(check.checkedAt).getTime();
@@ -98,7 +106,7 @@ export class AgentIngestService {
 
     const known = await this.prisma.monitoredService.findMany({
       select: { id: true },
-      where: { id: { in: [...new Set(fresh.map((check) => check.serviceId))] }, serverId }
+      where: { id: { in: [...new Set(fresh.map((check) => check.serviceId))] }, serverId: { in: serverIds } }
     });
     const knownIds = new Set(known.map((service) => service.id));
     const accepted = fresh.filter((check) => knownIds.has(check.serviceId));
@@ -135,40 +143,45 @@ export class AgentIngestService {
     ]);
   }
 
-  private async recordStats(serverId: string, report: AgentReportDto, now: Date) {
+  private async recordStats(agent: AgentIdentity, report: AgentReportDto, now: Date) {
     const net = report.stats.net;
-    const delta = net ? netDelta(this.store.counters.get(serverId) ?? null, { ...net, at: now.getTime() }) : null;
-    if (net) this.store.counters.set(serverId, { ...net, at: now.getTime() });
+    const delta = net ? netDelta(this.store.counters.get(agent.agentId) ?? null, { ...net, at: now.getTime() }) : null;
+    if (net) this.store.counters.set(agent.agentId, { ...net, at: now.getTime() });
 
     const values = valuesOf(report.stats, delta);
-    this.store.setLive(serverId, liveOf(values, now));
+    for (const server of agent.servers) this.store.setLive(server.id, liveOf(values, now));
 
-    const average = this.store.averages.get(serverId) ?? new MinuteAverage();
-    this.store.averages.set(serverId, average);
+    const average = this.store.averages.get(agent.agentId) ?? new MinuteAverage();
+    this.store.averages.set(agent.agentId, average);
     const { mean, minute } = average.add(now, values);
 
-    const current = await this.prisma.server.findUnique({ select: { trafficMonth: true }, where: { id: serverId } });
-    if (!current) {
-      this.logger.warn(`Report for removed server ${serverId} ignored`);
+    // A server can be removed between the token check and here, it is simply left out.
+    const current = await this.prisma.server.findMany({ select: { id: true, trafficMonth: true }, where: { id: { in: agent.servers.map((server) => server.id) } } });
+    if (!current.length) {
+      this.logger.warn(`Report for removed agent ${agent.agentId} ignored`);
       return;
     }
 
-    await this.prisma.$transaction([
-      this.prisma.server.update({
-        data: {
-          agentVersion: report.version,
-          info: report.info as unknown as Prisma.InputJsonObject,
-          lastSeenAt: now,
-          ...trafficUpdate(current.trafficMonth, dayKey(now, this.config.getOrThrow<string>("APP_TIME_ZONE")).slice(0, 7), delta)
-        },
-        where: { id: serverId }
-      }),
-      this.prisma.serverSample.upsert({
-        create: { at: minute, serverId, ...mean },
-        update: mean,
-        where: { serverId_at: { at: minute, serverId } }
-      })
-    ]);
+    const month = dayKey(now, this.config.getOrThrow<string>("APP_TIME_ZONE")).slice(0, 7);
+
+    await this.prisma.$transaction(
+      current.flatMap((server) => [
+        this.prisma.server.update({
+          data: {
+            agentVersion: report.version,
+            info: report.info as unknown as Prisma.InputJsonObject,
+            lastSeenAt: now,
+            ...trafficUpdate(server.trafficMonth, month, delta)
+          },
+          where: { id: server.id }
+        }),
+        this.prisma.serverSample.upsert({
+          create: { at: minute, serverId: server.id, ...mean },
+          update: mean,
+          where: { serverId_at: { at: minute, serverId: server.id } }
+        })
+      ])
+    );
   }
 }
 

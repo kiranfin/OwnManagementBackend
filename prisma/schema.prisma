@@ -731,10 +731,8 @@ model Server {
   location        String?
   address         String?
   sortOrder       Int       @default(0)
-  /// sha256 hex of the agent token. The token itself is shown once and never stored.
-  agentTokenHash  String?   @unique
-  /// sha256 hex of `/etc/machine-id`: the same machine connecting again reconnects this server instead of adding one.
-  machineIdHash   String?
+  /// The agent on the machine. Several accounts can share one agent, each with its own server row.
+  agentId         String
   /// The connect code the agent enrolled with, so the app can show what a code connected. Null once the code is gone.
   connectCodeId   String?
   agentVersion    String?
@@ -749,14 +747,31 @@ model Server {
   updatedAt       DateTime  @updatedAt
 
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agent       ServerAgent         @relation(fields: [agentId], references: [id], onDelete: Restrict)
   connectCode ServerConnectCode?  @relation("EnrolledWith", fields: [connectCodeId], references: [id], onDelete: SetNull)
   boundCodes  ServerConnectCode[] @relation("BoundTo")
   services    MonitoredService[]
   samples     ServerSample[]
 
-  @@unique([userId, machineIdHash])
+  @@unique([userId, agentId])
   @@index([userId])
+  @@index([agentId])
   @@index([connectCodeId])
+}
+
+/// The `om-agent` on one machine: owns the token and the machine id. Every account that connected the machine has a
+/// `Server` pointing here, and one report fans out to all of them. Removed in code when its last server goes.
+model ServerAgent {
+  id            String   @id @default(cuid())
+  /// sha256 hex of the agent token. The token itself is shown once and never stored.
+  tokenHash     String?  @unique
+  /// sha256 hex of `/etc/machine-id`: the same machine connecting again reuses its agent instead of adding one.
+  machineIdHash String?
+  createdAt     DateTime @default(now())
+
+  servers Server[]
+
+  @@index([machineIdHash])
 }
 
 /// The code in "curl .../api/agent/i/<code> | sudo bash". Only its hash is stored. A code without `serverId` connects one

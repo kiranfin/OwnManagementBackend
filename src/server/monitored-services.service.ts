@@ -184,7 +184,7 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
       })
     );
 
-    await this.ingest.recordChecks(server.id, [{ ...result, checkedAt: new Date().toISOString(), serviceId: service.id }]);
+    await this.ingest.recordChecks([server.id], [{ ...result, checkedAt: new Date().toISOString(), serviceId: service.id }]);
   }
 
   /**
@@ -241,7 +241,7 @@ export class MonitoredServicesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async requireServer(userId: string, id: string) {
-    const server = await this.prisma.server.findFirst({ select: { agentVersion: true, id: true, name: true }, where: { id, userId } });
+    const server = await this.prisma.server.findFirst({ select: { agentId: true, agentVersion: true, id: true, name: true }, where: { id, userId } });
     if (!server) throw new NotFoundException("Server nicht gefunden");
     return server;
   }

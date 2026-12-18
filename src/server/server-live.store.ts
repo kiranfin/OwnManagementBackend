@@ -3,12 +3,15 @@ import { MinuteAverage, NetCounters } from "./server-samples";
 import { DiscoveredService, ServerLive } from "./server.types";
 
 /**
- * What the backend only needs in memory: the newest values per server, the last port scan and the bookkeeping to
- * turn counters into rates. After a restart it fills again with the next report, which is at most 15 seconds away.
+ * What the backend only needs in memory: the newest values and the last port scan per server, and the bookkeeping to
+ * turn counters into rates per agent (one agent measures the machine for all its servers). After a restart it fills
+ * again with the next report, which is at most 15 seconds away.
  */
 @Injectable()
 export class ServerLiveStore {
+  /** Keyed by agent id. */
   readonly averages = new Map<string, MinuteAverage>();
+  /** Keyed by agent id. */
   readonly counters = new Map<string, NetCounters>();
   private readonly live = new Map<string, ServerLive>();
   private readonly scans = new Map<string, DiscoveredService[]>();
@@ -30,10 +33,15 @@ export class ServerLiveStore {
     return this.scans.get(serverId) ?? null;
   }
 
+  /** Forgets what is known about a removed server. */
   forget(serverId: string) {
-    this.averages.delete(serverId);
-    this.counters.delete(serverId);
     this.live.delete(serverId);
     this.scans.delete(serverId);
+  }
+
+  /** Forgets the counters of an agent that lost its last server. */
+  forgetAgent(agentId: string) {
+    this.averages.delete(agentId);
+    this.counters.delete(agentId);
   }
 }

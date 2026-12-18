@@ -9,7 +9,7 @@ const agentReport = (stats: object) => ({ checks: [], info: { cpuCount: 4, hostn
 
 type ConnectCommand = { connectId: string; code: string; command: string; expiresAt: string };
 type Enrolled = { serverId: string; name: string; token: string };
-type ServerEntry = { id: string; name: string; short: string; color: string; provider: string | null; address: string | null; agent: { state: string } };
+type ServerEntry = { id: string; name: string; short: string; color: string; provider: string | null; address: string | null; agent: { state: string; sharedWithOtherAccounts: boolean } };
 
 describe("Server module (e2e)", () => {
   let app: INestApplication;
@@ -20,13 +20,13 @@ describe("Server module (e2e)", () => {
   const connectCode = async (owner: TestUser, body: object = { address: "203.0.113.7", name: "kiranfin" }) =>
     (await http().post("/api/server/connect").set(bearer(owner)).send(body).expect(201)).body as ConnectCommand;
 
-  const enrollWith = (code: string, machineId: string, hostname: string, hints: object = {}) =>
-    http().post("/api/agent/enroll").send({ code, hints, info: { hostname }, machineId });
+  const enrollWith = (code: string, machineId: string, hostname: string, hints: object = {}, existingToken?: string) =>
+    http().post("/api/agent/enroll").send({ code, existingToken, hints, info: { hostname }, machineId });
 
   /** What the user and the install script do: a command for the named server, traded for a token. */
-  const connectServer = async (owner: TestUser, name: string, machineId: string = randomUUID(), hints: object = {}) => {
+  const connectServer = async (owner: TestUser, name: string, machineId: string = randomUUID(), hints: object = {}, existingToken?: string) => {
     const { code } = await connectCode(owner, { address: "203.0.113.7", name });
-    return (await enrollWith(code, machineId, "ignored-hostname", hints).expect(200)).body as Enrolled;
+    return (await enrollWith(code, machineId, "ignored-hostname", hints, existingToken).expect(200)).body as Enrolled;
   };
 
   const servers = async (owner: TestUser) => ((await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body as { servers: ServerEntry[] }).servers;
@@ -192,6 +192,60 @@ describe("Server module (e2e)", () => {
     expect(second.name).toBe("twice");
     expect(await servers(owner)).toHaveLength(1);
     await request(app.getHttpServer()).post("/api/agent/report").set("Authorization", `Bearer ${first.token}`).send(agentReport({})).expect(401);
+  });
+
+  describe("one agent for several accounts", () => {
+    const report = (token: string, body: object = agentReport({ cpu: 12 })) => http().post("/api/agent/report").set("Authorization", `Bearer ${token}`).send(body);
+    const stateOf = async (owner: TestUser, id: string) => (await servers(owner)).find((entry) => entry.id === id)?.agent;
+
+    it("links a second account that proves the token, reports for both and keeps their backends apart", async () => {
+      const [a, b] = [await registerUser(app), await registerUser(app)];
+      const machineId = randomUUID();
+      const first = await connectServer(a, "Shared box", machineId);
+      const second = await connectServer(b, "My view", machineId, {}, first.token);
+
+      expect(second.serverId).not.toBe(first.serverId);
+      expect(second.token).not.toBe(first.token);
+      await report(first.token).expect(401);
+
+      const service = await http().post("/api/server/services").set(bearer(b)).send({ kind: "http", name: "B only", serverId: second.serverId, target: "http://localhost:4300/health" }).expect(201);
+      const serviceId = (service.body as { id: string }).id;
+
+      const answer = await report(second.token, { ...agentReport({ cpu: 12 }), checks: [{ checkedAt: new Date().toISOString(), ok: true, serviceId, slow: false, statusCode: 200 }] }).expect(200);
+
+      expect((answer.body as { services: { id: string }[] }).services.map((entry) => entry.id)).toEqual([serviceId]);
+      expect(await stateOf(a, first.serverId)).toMatchObject({ sharedWithOtherAccounts: true, state: "online" });
+      expect(await stateOf(b, second.serverId)).toMatchObject({ sharedWithOtherAccounts: true, state: "online" });
+      expect((await http().get("/api/server/services").set(bearer(a)).expect(200)).body).toEqual([]);
+      const own = (await http().get("/api/server/services").set(bearer(b)).expect(200)).body as { id: string; status: string }[];
+      expect(own.map((entry) => [entry.id, entry.status])).toEqual([[serviceId, "online"]]);
+    });
+
+    it("never links by machine id alone", async () => {
+      const [a, b] = [await registerUser(app), await registerUser(app)];
+      const machineId = randomUUID();
+      const first = await connectServer(a, "Mine", machineId);
+      const stranger = await connectServer(b, "Stranger", machineId);
+
+      expect(stranger.token).not.toBe(first.token);
+      await report(first.token).expect(200);
+      expect(await stateOf(a, first.serverId)).toMatchObject({ sharedWithOtherAccounts: false });
+      expect(await stateOf(b, stranger.serverId)).toMatchObject({ sharedWithOtherAccounts: false });
+    });
+
+    it("keeps working for the other account when one deletes its server, and ends the agent with the last one", async () => {
+      const [a, b] = [await registerUser(app), await registerUser(app)];
+      const machineId = randomUUID();
+      const first = await connectServer(a, "Shared", machineId);
+      const second = await connectServer(b, "Shared too", machineId, {}, first.token);
+
+      await http().delete(`/api/server/servers/${first.serverId}`).set(bearer(a)).expect(200);
+      await report(second.token).expect(200);
+      expect(await stateOf(b, second.serverId)).toMatchObject({ sharedWithOtherAccounts: false, state: "online" });
+
+      await http().delete(`/api/server/servers/${second.serverId}`).set(bearer(b)).expect(200);
+      await report(second.token).expect(401);
+    });
   });
 
   it("walks a command through its stages, shows it as pending until the server enrolls and gives the next servers their own tag and color", async () => {
