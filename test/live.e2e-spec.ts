@@ -3,6 +3,9 @@ import request from "supertest";
 import { WebSocket } from "ws";
 import { bearer, createTestApp, registerUser, TestUser } from "./test-app";
 
+/** The overview with the new server is held back up to the 5 second push window, longer than the default test timeout. */
+const LIVE_TEST_TIMEOUT_MS = 15_000;
+
 type LiveMessage = { type: string; [key: string]: unknown };
 
 describe("Live socket (e2e)", () => {
@@ -78,7 +81,10 @@ describe("Live socket (e2e)", () => {
       .expect(200);
 
     expect(await mine.next((message) => message.stage === "reporting")).toMatchObject({ connectId });
-    const overview = await mine.next((message) => message.type === "server.overview");
+    // Creating the command already pushed an overview without the server, so wait for the one that has it. The change
+    // after the enroll is held back until the 5 second window of that first push is over.
+    const hasServer = (message: LiveMessage) => message.type === "server.overview" && ((message.overview as { servers: unknown[] }).servers.length ?? 0) > 0;
+    const overview = await mine.next(hasServer);
     expect(overview).toMatchObject({ overview: { servers: [expect.objectContaining({ name: "live" })] } });
     expect(overview.overview).toHaveProperty("pending", []);
 
@@ -86,7 +92,7 @@ describe("Live socket (e2e)", () => {
     expect(theirs.socket.readyState).toBe(WebSocket.OPEN);
     mine.socket.close();
     theirs.socket.close();
-  });
+  }, LIVE_TEST_TIMEOUT_MS);
 
   it("closes a socket with a bad token or a wrong first message", async () => {
     const bad = open();
