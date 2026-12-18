@@ -112,7 +112,7 @@ describe("Server module (e2e)", () => {
     const service = await request(app.getHttpServer())
       .post("/api/server/services")
       .set(bearer(user))
-      .send({ healthUrl: "http://localhost:4100/health", name: "TT Tracker", serverId: server })
+      .send({ kind: "http", target: "http://localhost:4100/health", name: "TT Tracker", serverId: server })
       .expect(201);
     const serviceId = (service.body as { id: string; serverId: string; status: string }).id;
 
@@ -158,7 +158,7 @@ describe("Server module (e2e)", () => {
     const service = await request(app.getHttpServer())
       .post("/api/server/services")
       .set(bearer(owner))
-      .send({ healthUrl: "http://localhost:4200/health", name: "Private API", serverId: server.id })
+      .send({ kind: "http", target: "http://localhost:4200/health", name: "Private API", serverId: server.id })
       .expect(201);
     const serviceId = (service.body as { id: string }).id;
 
@@ -171,8 +171,8 @@ describe("Server module (e2e)", () => {
     await request(app.getHttpServer()).patch(`/api/server/servers/${server.id}`).set(bearer(other)).send({ name: "Mine now" }).expect(404);
     await request(app.getHttpServer()).delete(`/api/server/servers/${server.id}`).set(bearer(other)).expect(404);
     await request(app.getHttpServer()).put("/api/server/servers/order").set(bearer(other)).send({ ids: [server.id] }).expect(400);
-    await request(app.getHttpServer()).post("/api/server/services").set(bearer(other)).send({ healthUrl: "http://localhost:1/x", name: "Planted", serverId: server.id }).expect(404);
-    await request(app.getHttpServer()).post("/api/server/services/test").set(bearer(other)).send({ healthUrl: "http://localhost:1/x", serverId: server.id }).expect(404);
+    await request(app.getHttpServer()).post("/api/server/services").set(bearer(other)).send({ kind: "http", target: "http://localhost:1/x", name: "Planted", serverId: server.id }).expect(404);
+    await request(app.getHttpServer()).post("/api/server/services/test").set(bearer(other)).send({ kind: "http", target: "http://localhost:1/x", serverId: server.id }).expect(404);
     await request(app.getHttpServer()).patch(`/api/server/services/${serviceId}`).set(bearer(other)).send({ name: "Taken over" }).expect(404);
     await request(app.getHttpServer()).post(`/api/server/services/${serviceId}/check`).set(bearer(other)).expect(404);
     await request(app.getHttpServer()).delete(`/api/server/services/${serviceId}`).set(bearer(other)).expect(404);
@@ -328,20 +328,62 @@ describe("Server module (e2e)", () => {
     const { serverId } = await connectServer(owner, "bulk");
     const bulk = (who: TestUser, items: object[]) => http().post("/api/server/services/bulk").set(bearer(who)).send({ items, serverId });
 
-    const created = (await bulk(owner, [{ healthUrl: "http://localhost:4100/health", name: "TT Tracker" }, { healthUrl: "http://localhost:4200/health", name: "Todos" }]).expect(201)).body as { name: string; source: string; serverId: string }[];
+    const created = (await bulk(owner, [{ kind: "http", target: "http://localhost:4100/health", name: "TT Tracker" }, { kind: "http", target: "http://localhost:4200/health", name: "Todos" }]).expect(201)).body as { name: string; source: string; serverId: string }[];
     expect(created.map((entry) => [entry.name, entry.source, entry.serverId])).toEqual([
       ["TT Tracker", "discovered", serverId],
       ["Todos", "discovered", serverId]
     ]);
 
-    const again = (await bulk(owner, [{ healthUrl: "http://localhost:4100/health", name: "TT Tracker" }, { healthUrl: "http://localhost:4300/health", name: "New" }]).expect(201)).body as { name: string }[];
+    const again = (await bulk(owner, [{ kind: "http", target: "http://localhost:4100/health", name: "TT Tracker" }, { kind: "http", target: "http://localhost:4300/health", name: "New" }]).expect(201)).body as { name: string }[];
     expect(again.map((entry) => entry.name)).toEqual(["New"]);
 
     await bulk(owner, []).expect(400);
-    await bulk(owner, Array.from({ length: 21 }, (_, index) => ({ healthUrl: `http://localhost:${5000 + index}/health`, name: `n${index}` }))).expect(400);
-    await bulk(owner, [{ healthUrl: "ftp://localhost/x", name: "bad" }]).expect(400);
-    await bulk(stranger, [{ healthUrl: "http://localhost:4400/health", name: "Planted" }]).expect(404);
+    await bulk(owner, Array.from({ length: 21 }, (_, index) => ({ kind: "http", target: `http://localhost:${5000 + index}/health`, name: `n${index}` }))).expect(400);
+    await bulk(owner, [{ kind: "http", target: "ftp://localhost/x", name: "bad" }]).expect(400);
+    await bulk(stranger, [{ kind: "http", target: "http://localhost:4400/health", name: "Planted" }]).expect(404);
     expect(((await http().get("/api/server/services").set(bearer(owner)).expect(200)).body as unknown[]).length).toBe(3);
+  });
+
+  it("monitors other kinds, checks their targets and keeps them from agents before 1.4.0", async () => {
+    const owner = await registerUser(app);
+    const { serverId, token } = await connectServer(owner, "kinds");
+    const add = (body: object) => http().post("/api/server/services").set(bearer(owner)).send({ serverId, ...body });
+    const report = (version: string, checks: object[] = []) =>
+      http().post("/api/agent/report").set("Authorization", `Bearer ${token}`).send({ ...agentReport({}), checks, version }).expect(200);
+
+    await add({ kind: "minecraft", name: "x", target: "nonsense" }).expect(400);
+    await add({ kind: "docker", name: "x", target: "-rm" }).expect(400);
+    await add({ kind: "http", name: "x", target: "mc.example.com:25565" }).expect(400);
+    await add({ kind: "ftp", name: "x", target: "mc.example.com:25565" }).expect(400);
+
+    const unit = (await add({ kind: "systemd", name: "Unit", options: { followRedirects: true, restartWarnPerHour: 5 }, target: "minecraft" }).expect(201)).body as { options: object };
+    const minecraft = (await add({ kind: "minecraft", name: "Survival", target: "127.0.0.1:25565" }).expect(201)).body as { id: string; players24h: number[] };
+
+    expect(unit.options).toEqual({ restartWarnPerHour: 5 });
+    expect(minecraft).toMatchObject({ kind: "minecraft", options: { trackPlayers: true }, status: "unknown", target: "127.0.0.1:25565" });
+    expect(minecraft.players24h).toEqual(Array.from({ length: 24 }, () => 0));
+
+    const oldAgent = (await report("1.3.0")).body as { services: unknown[] };
+    expect(oldAgent.services).toEqual([]);
+    await http().post(`/api/server/services/${minecraft.id}/check`).set(bearer(owner)).expect(409);
+    await http().post("/api/server/services/test").set(bearer(owner)).send({ kind: "tcp", serverId, target: "127.0.0.1:5432" }).expect(409);
+    expect(((await http().get("/api/server/services").set(bearer(owner)).expect(200)).body as { reason: string }[]).map((entry) => entry.reason)).toEqual(["agent_outdated", "agent_outdated"]);
+
+    const current = (await report("1.4.0")).body as { services: { kind: string; target: string; healthUrl: string }[] };
+    expect(current.services.map((entry) => [entry.kind, entry.target, entry.healthUrl])).toEqual([
+      ["systemd", "minecraft", "minecraft"],
+      ["minecraft", "127.0.0.1:25565", "127.0.0.1:25565"]
+    ]);
+
+    const details = { players: { max: 20, online: 20, sample: ["Alex"] }, version: "Paper 1.20.4" };
+    await report("1.4.0", [{ checkedAt: new Date().toISOString(), details, latencyMs: 12, ok: true, serviceId: minecraft.id, slow: false }]);
+
+    const full = ((await http().get("/api/server/services").set(bearer(owner)).expect(200)).body as { id: string; status: string; warning: string; details: object; players24h: number[] }[]).find(
+      (entry) => entry.id === minecraft.id
+    );
+    expect(full).toMatchObject({ details, status: "warning", warning: "full" });
+    expect(full?.players24h[23]).toBe(20);
+    expect((await http().get("/api/server/overview").set(bearer(owner)).expect(200)).body).toMatchObject({ summary: { slow: 1, total: 2 } });
   });
 
   it("removes a server with its backends", async () => {

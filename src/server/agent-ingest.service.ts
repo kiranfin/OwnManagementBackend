@@ -4,6 +4,9 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentBundleService } from "./agent-bundle.service";
 import { AgentCommandsService } from "./agent-commands.service";
+import { CheckPayload, checkPayload } from "./agent-payload";
+import { needsNewerAgent } from "./agent-state";
+import { optionsOf } from "./check-options";
 import { AgentServer } from "./agent-token.guard";
 import { AgentReportDto, CheckReportDto, DiscoveredReportDto } from "./dto/agent.dto";
 import { ServerChanges } from "./server-changes";
@@ -11,7 +14,7 @@ import { ServerConnectService } from "./server-connect.service";
 import { ServerLiveStore } from "./server-live.store";
 import { MinuteAverage, NetDelta, liveOf, netDelta, valuesOf } from "./server-samples";
 import { dayKey } from "./uptime-days";
-import { DiscoveredService, NameSource, ServiceExpect } from "./server.types";
+import { CheckKind, DiscoveredService, NameSource, ServiceExpect } from "./server.types";
 
 /** Agents ask for checks and scans on these schedules, the backend decides so the agent needs no settings. */
 const CHECK_EVERY_SECONDS = 60;
@@ -22,7 +25,7 @@ const MAX_CHECK_FUTURE_MS = 60 * 1000;
 const PORT_NAME_PREFIX = "Dienst auf Port";
 
 export type AgentReportAnswer = {
-  services: { id: string; healthUrl: string; expect: ServiceExpect; timeoutMs: number }[];
+  services: (CheckPayload & { id: string })[];
   checkEverySeconds: number;
   discoverEverySeconds: number;
   latestVersion: string | null;
@@ -57,7 +60,7 @@ export class AgentIngestService {
 
     const services = await this.prisma.monitoredService.findMany({
       orderBy: { sortOrder: "asc" },
-      select: { expect: true, healthUrl: true, id: true, timeoutMs: true },
+      select: { expect: true, id: true, kind: true, options: true, target: true, timeoutMs: true },
       where: { enabled: true, serverId: server.id }
     });
 
@@ -65,7 +68,19 @@ export class AgentIngestService {
       checkEverySeconds: CHECK_EVERY_SECONDS,
       discoverEverySeconds: DISCOVER_EVERY_SECONDS,
       latestVersion: this.bundle.latestVersion(),
-      services: services.map((service) => ({ ...service, expect: service.expect as ServiceExpect }))
+      // An agent that does not know a kind would only report errors for it, so it is not told about those services.
+      services: services
+        .filter((service) => !needsNewerAgent(service.kind as CheckKind, report.version))
+        .map((service) => ({
+          ...checkPayload({
+            expect: service.expect as ServiceExpect,
+            kind: service.kind as CheckKind,
+            options: optionsOf(service.options),
+            target: service.target,
+            timeoutMs: service.timeoutMs
+          }),
+          id: service.id
+        }))
     };
   }
 
@@ -95,6 +110,7 @@ export class AgentIngestService {
       this.prisma.serviceCheck.createMany({
         data: accepted.map((check) => ({
           checkedAt: new Date(check.checkedAt),
+          details: check.details ? (check.details as unknown as Prisma.InputJsonObject) : undefined,
           error: check.error?.slice(0, 300),
           latencyMs: check.latencyMs,
           ok: check.ok,
@@ -186,14 +202,17 @@ function dayTotals(checks: CheckReportDto[], timeZone: string) {
 function toDiscovered(serverId: string, entry: DiscoveredReportDto): DiscoveredService {
   return {
     command: entry.command ?? null,
+    details: entry.details ?? null,
     directory: entry.directory ?? null,
     healthPath: entry.healthPath ?? null,
     key: `${serverId}:${entry.key}`,
+    // Agents before 1.4.0 only find web addresses.
+    kind: entry.kind ?? "http",
     name: entry.name,
     nameSource: entry.nameSource ?? guessNameSource(entry.name),
-    port: entry.port,
+    port: entry.port ?? null,
     statusCode: entry.statusCode ?? null,
-    suggestedUrl: entry.suggestedUrl,
+    suggestedTarget: entry.suggestedTarget ?? entry.suggestedUrl,
     via: entry.via
   };
 }

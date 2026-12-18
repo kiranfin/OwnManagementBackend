@@ -1,18 +1,31 @@
 import { Type } from "class-transformer";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength, ValidateNested } from "class-validator";
+import { CheckOptionsDto } from "../check-options";
+import { CHECK_KINDS, CheckKind } from "../server.types";
 
 const EXPECT = ["2xx", "200", "json"] as const;
-const URL_OPTIONS = { protocols: ["http", "https"], require_protocol: true, require_tld: false };
+/** The target is checked against its kind in `validateTarget`, the DTO only bounds it. */
+const MAX_TARGET_LENGTH = 500;
 
 export class TestServiceDto {
-  /** The server whose agent runs the check, so localhost URLs mean that machine. */
+  /** The server whose agent runs the check, so localhost addresses mean that machine. */
   @IsString()
   @MaxLength(60)
   serverId!: string;
 
-  @IsUrl(URL_OPTIONS)
-  @MaxLength(500)
-  healthUrl!: string;
+  @IsIn(CHECK_KINDS)
+  kind!: CheckKind;
+
+  /** A URL, `host:port`, a systemd unit or a container name, depending on `kind`. */
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_TARGET_LENGTH)
+  target!: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CheckOptionsDto)
+  options?: CheckOptionsDto;
 
   @IsOptional()
   @IsIn(EXPECT)
@@ -41,9 +54,13 @@ export class BulkServiceItemDto {
   @MaxLength(60)
   name!: string;
 
-  @IsUrl(URL_OPTIONS)
-  @MaxLength(500)
-  healthUrl!: string;
+  @IsIn(CHECK_KINDS)
+  kind!: CheckKind;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_TARGET_LENGTH)
+  target!: string;
 }
 
 /** The backends picked after connecting a server ("n Backends hinzufügen"). */
@@ -60,6 +77,7 @@ export class BulkServicesDto {
   items!: BulkServiceItemDto[];
 }
 
+/** The kind of a backend never changes, to switch it the app deletes the backend and adds a new one. */
 export class UpdateServiceDto {
   @IsOptional()
   @IsString()
@@ -72,9 +90,15 @@ export class UpdateServiceDto {
   name?: string;
 
   @IsOptional()
-  @IsUrl(URL_OPTIONS)
-  @MaxLength(500)
-  healthUrl?: string;
+  @IsString()
+  @MinLength(1)
+  @MaxLength(MAX_TARGET_LENGTH)
+  target?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CheckOptionsDto)
+  options?: CheckOptionsDto;
 
   @IsOptional()
   @IsIn(EXPECT)

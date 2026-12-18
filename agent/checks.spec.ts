@@ -1,4 +1,4 @@
-import { runChecks } from "./checks";
+import { runCheck, runChecks } from "./checks";
 
 describe("runChecks", () => {
   afterEach(() => jest.restoreAllMocks());
@@ -9,9 +9,10 @@ describe("runChecks", () => {
 
     const reports = await runChecks(
       [
-        { expect: "2xx", healthUrl: "https://one.example.com/health", id: "a", timeoutMs: 1000 },
-        { expect: "2xx", healthUrl: "https://two.example.com/health", id: "b", timeoutMs: 1000 }
+        { expect: "2xx", healthUrl: "http://one.example.com/health", id: "a", timeoutMs: 1000 },
+        { expect: "2xx", healthUrl: "http://two.example.com/health", id: "b", timeoutMs: 1000 }
       ],
+      undefined,
       () => at
     );
 
@@ -22,5 +23,24 @@ describe("runChecks", () => {
 
   it("does nothing without services", async () => {
     await expect(runChecks([])).resolves.toEqual([]);
+  });
+});
+
+describe("runCheck", () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it("treats a request without a kind as a web address, like backends before 0.14.0 send it", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValue(new Response("ok", { status: 200 }));
+
+    await expect(runCheck({ expect: "2xx", healthUrl: "http://one.example.com/health", timeoutMs: 1000 }, { ports: null })).resolves.toMatchObject({ ok: true });
+  });
+
+  it("sends each kind to its check", async () => {
+    await expect(runCheck({ expect: "2xx", healthUrl: "x", kind: "tcp", target: "localhost", timeoutMs: 1000 })).resolves.toMatchObject({ reason: "error" });
+    await expect(runCheck({ expect: "2xx", healthUrl: "x", kind: "docker", target: "bad name", timeoutMs: 1000 })).resolves.toMatchObject({ error: "Ungültiger Container Name" });
+    await expect(runCheck({ expect: "2xx", healthUrl: "x", kind: "systemd", target: "a b", timeoutMs: 1000 })).resolves.toMatchObject({ error: "Ungültiger Unit Name" });
+    await expect(runCheck({ expect: "2xx", healthUrl: "x", kind: "minecraft", target: "127.0.0.1:25565", timeoutMs: 1000 }, { ports: new Set([80]) })).resolves.toMatchObject({
+      reason: "process_missing"
+    });
   });
 });

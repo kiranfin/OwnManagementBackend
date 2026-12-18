@@ -26,16 +26,16 @@ export class ServerDiscoveryService {
     // Right after a backend restart the agent's last scan is gone until its next one, so ask for a fresh scan.
     if (!this.store.getScan(serverId)) await this.commands.request(server, { type: "discover" });
 
-    const knownPorts = new Set(
-      (await this.services.knownUrls(serverId)).map(localPort).filter((port): port is number => port !== null)
-    );
+    const known = await this.services.knownTargets(serverId);
+    const knownPorts = new Set(known.map((service) => localPort(service.kind, service.target)).filter((port): port is number => port !== null));
+    const knownContainers = new Set(known.filter((service) => service.kind === "docker").map((service) => service.target));
     const dismissed = new Set(
       (await this.prisma.dismissedDiscovery.findMany({ select: { key: true }, where: { key: { startsWith: `${serverId}:` } } })).map((row) => row.key)
     );
 
     return (this.store.getScan(serverId) ?? [])
-      .filter((service) => !knownPorts.has(service.port) && !dismissed.has(service.key))
-      .sort((a, b) => a.port - b.port);
+      .filter((service) => !isKnown(service, knownPorts, knownContainers) && !dismissed.has(service.key))
+      .sort((a, b) => (a.port ?? Infinity) - (b.port ?? Infinity));
   }
 
   /** The key starts with the id of the server it was found on, which must be the user's. */
@@ -44,4 +44,10 @@ export class ServerDiscoveryService {
     await this.prisma.dismissedDiscovery.upsert({ create: { key }, update: {}, where: { key } });
     return { success: true as const };
   }
+}
+
+/** A find is known when its port is monitored by any kind, or when it is a container that is monitored by name. */
+function isKnown(service: DiscoveredService, knownPorts: Set<number>, knownContainers: Set<string>) {
+  if (service.kind === "docker") return knownContainers.has(service.suggestedTarget);
+  return service.port !== null && knownPorts.has(service.port);
 }

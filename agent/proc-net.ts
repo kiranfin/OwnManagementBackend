@@ -193,13 +193,19 @@ function decodeAddress(hex: string) {
   return "ipv6";
 }
 
+const LOCAL_HOSTS = ["localhost", "127.0.0.1", "::1", "0.0.0.0"];
+
+/** Does this host name or address mean the machine the agent runs on. */
+export function isLocalHost(host: string) {
+  return LOCAL_HOSTS.includes(host.replace(/^\[|\]$/g, ""));
+}
+
 /** Port of a URL that points to this machine, null for remote hosts. */
 export function localPort(url: string): number | null {
   try {
     const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^\[|\]$/g, "");
 
-    if (!["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(host)) return null;
+    if (!isLocalHost(parsed.hostname)) return null;
     if (parsed.port) return Number(parsed.port);
     return parsed.protocol === "https:" ? 443 : 80;
   } catch {

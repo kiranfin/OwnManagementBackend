@@ -1,101 +1,164 @@
-import { listContainers } from "./docker-client";
-import { findProcessesForInodes, listListeningSockets } from "./proc-net";
-import { nameFromHealthBody, pickServiceName } from "./service-name";
+import { pingMinecraft } from "./check-minecraft";
+import { listRunningContainers, RunningContainer } from "./discovery-containers";
+import { PROBE_TIMEOUT_MS, Probe, probePath, probePort } from "./discovery-probe";
+import { findProcessesForInodes, listListeningSockets, ListeningSocket, ProcessInfo } from "./proc-net";
+import { pickServiceName } from "./service-name";
 import { DiscoveredService } from "./types";
 
-const PROBE_TIMEOUT_MS = 1500;
 const MAX_PORTS = 40;
-/** Enough for a JSON health answer or the head of an HTML page, where the title is. */
-const MAX_BODY_BYTES = 4096;
-/** Tried in this order, the first 2xx wins. */
-const HEALTH_PATHS = ["/api/health", "/health", "/healthz", "/status", "/"];
-/** Never HTTP backends worth monitoring: ssh, mail, dns, web server, databases, caches. */
-const SKIP_PORTS = new Set([22, 25, 53, 80, 443, 3306, 5432, 5433, 6379, 11211, 27017]);
-
-type Probe = { isHttp: boolean; healthPath: string | null; statusCode: number | null; bodyName: string | null };
+/** Never worth monitoring: ssh, mail, dns, web server, and the database of this project's own development setup. */
+const SKIP_PORTS = new Set([22, 25, 53, 80, 443, 5433]);
+/** Databases and caches do not speak HTTP, so they are offered as plain port checks and never probed. */
+const DATABASE_NAMES = new Map([
+  [3306, "MySQL"],
+  [5432, "Postgres"],
+  [6379, "Redis"],
+  [11211, "Memcached"],
+  [27017, "MongoDB"]
+]);
 
 /**
- * Finds HTTP services on this machine. The backend leaves out what is monitored or dismissed already.
- * Source one (always): listening ports from /proc, mapped to their process. Source two (when a Docker socket is
- * reachable): running containers with published ports, labels `ownmanagement.name` and `ownmanagement.health`
- * set the name and the health path.
+ * Finds what is worth monitoring on this machine. The backend leaves out what is monitored or dismissed already.
+ * Source one (always): listening ports from /proc, mapped to their process. A port is a web address when it
+ * answers HTTP, a Minecraft server when it answers a Server List Ping, a plain port check when it is a known database.
+ * Source two: running containers (Docker API or Docker's own files), labels `ownmanagement.name` and
+ * `ownmanagement.health` set the name and the health path. Containers whose ports are found anyway are left out.
  */
 export async function scanServices(dockerHost: string | undefined): Promise<DiscoveredService[]> {
-  const [fromDocker, fromProcesses] = await Promise.all([scanDocker(dockerHost), scanProcesses()]);
+  const containers = await listRunningContainers(dockerHost);
+  const [fromDocker, fromProcesses] = await Promise.all([scanDocker(containers), scanProcesses()]);
   const dockerPorts = new Set(fromDocker.map((service) => service.port));
 
   // A published container port also shows up as a listening docker-proxy process, the container entry wins.
-  return [...fromDocker, ...fromProcesses.filter((service) => !dockerPorts.has(service.port))].sort((a, b) => a.port - b.port);
+  const found = [...fromDocker, ...fromProcesses.filter((service) => !dockerPorts.has(service.port))];
+  const claimedPorts = new Set(found.map((service) => service.port));
+
+  return [...found, ...containerFinds(containers, claimedPorts, new Set(fromDocker.map((service) => service.key)))].sort(
+    (a, b) => (a.port ?? Infinity) - (b.port ?? Infinity)
+  );
 }
 
 async function scanProcesses(): Promise<DiscoveredService[]> {
   const sockets = (await listListeningSockets()).filter((socket) => !SKIP_PORTS.has(socket.port)).slice(0, MAX_PORTS);
   const processes = await findProcessesForInodes(sockets.map((socket) => socket.inode));
 
-  const results = await Promise.all(
-    sockets.map(async (socket): Promise<DiscoveredService | null> => {
-      const probe = await probePort(socket.port);
-      if (!probe.isHttp) return null;
-
-      const process = processes.get(socket.inode);
-      const picked = pickServiceName(
-        [
-          { source: "package", value: process?.packageName },
-          { source: "env", value: process?.environName },
-          { source: "systemd", value: process?.unitName },
-          { source: "health", value: probe.bodyName },
-          { source: "path", value: process?.pathName }
-        ],
-        socket.port
-      );
-
-      return {
-        command: process?.command ?? null,
-        directory: process?.directory ?? null,
-        healthPath: probe.healthPath,
-        key: `port:${socket.port}`,
-        name: picked.name,
-        nameSource: picked.nameSource,
-        port: socket.port,
-        statusCode: probe.statusCode,
-        suggestedUrl: `http://127.0.0.1:${socket.port}${probe.healthPath ?? "/"}`,
-        via: "process"
-      };
-    })
-  );
-
+  const results = await Promise.all(sockets.map((socket) => classifySocket(socket, processes.get(socket.inode))));
   return results.filter((service): service is DiscoveredService => service !== null);
 }
 
-async function scanDocker(dockerHost: string | undefined): Promise<DiscoveredService[]> {
-  const containers = await listContainers(dockerHost);
-  if (!containers) return [];
+async function classifySocket(socket: ListeningSocket, process: ProcessInfo | undefined): Promise<DiscoveredService | null> {
+  const databaseName = DATABASE_NAMES.get(socket.port);
+  if (databaseName) return databaseFind(socket.port, databaseName, process);
 
+  const probe = await probePort(socket.port);
+  if (probe.isHttp) return httpFind(socket.port, probe, process);
+
+  return minecraftFind(socket.port, process);
+}
+
+function httpFind(port: number, probe: Probe, process: ProcessInfo | undefined): DiscoveredService {
+  const picked = pickServiceName(
+    [
+      { source: "package", value: process?.packageName },
+      { source: "env", value: process?.environName },
+      { source: "systemd", value: process?.unitName },
+      { source: "health", value: probe.bodyName },
+      { source: "path", value: process?.pathName }
+    ],
+    port
+  );
+  const suggestedUrl = `http://127.0.0.1:${port}${probe.healthPath ?? "/"}`;
+
+  return {
+    command: process?.command ?? null,
+    details: null,
+    directory: process?.directory ?? null,
+    healthPath: probe.healthPath,
+    key: `port:${port}`,
+    kind: "http",
+    name: picked.name,
+    nameSource: picked.nameSource,
+    port,
+    statusCode: probe.statusCode,
+    suggestedTarget: suggestedUrl,
+    suggestedUrl,
+    via: "process"
+  };
+}
+
+function databaseFind(port: number, databaseName: string, process: ProcessInfo | undefined): DiscoveredService {
+  const picked = pickServiceName([{ source: "package", value: databaseName }], port);
+  const target = `127.0.0.1:${port}`;
+
+  return {
+    command: process?.command ?? null,
+    details: null,
+    directory: process?.directory ?? null,
+    healthPath: null,
+    key: `port:${port}`,
+    kind: "tcp",
+    name: picked.name,
+    nameSource: picked.nameSource,
+    port,
+    statusCode: null,
+    suggestedTarget: target,
+    suggestedUrl: target,
+    via: "process"
+  };
+}
+
+async function minecraftFind(port: number, process: ProcessInfo | undefined): Promise<DiscoveredService | null> {
+  const target = `127.0.0.1:${port}`;
+  const outcome = await pingMinecraft({ host: "127.0.0.1", port }, PROBE_TIMEOUT_MS);
+  if (!outcome.ok) return null;
+
+  const { motd, players, version } = outcome.status;
+
+  return {
+    command: process?.command ?? null,
+    details: { ...(motd ? { motd } : {}), players, ...(version ? { version } : {}) },
+    directory: process?.directory ?? null,
+    healthPath: null,
+    key: `port:${port}`,
+    kind: "minecraft",
+    name: motd ? motd.slice(0, 60) : "Minecraft",
+    nameSource: "health",
+    port,
+    statusCode: null,
+    suggestedTarget: target,
+    suggestedUrl: target,
+    via: "process"
+  };
+}
+
+/** Containers that publish a web port, found by probing the port or by the `ownmanagement.health` label. */
+async function scanDocker(containers: RunningContainer[]): Promise<DiscoveredService[]> {
   const results: DiscoveredService[] = [];
 
   for (const container of containers) {
-    if (container.State !== "running") continue;
+    const port = container.ports[0];
+    if (!port || SKIP_PORTS.has(port) || DATABASE_NAMES.has(port)) continue;
 
-    const port = container.Ports.find((entry) => entry.Type === "tcp" && entry.PublicPort)?.PublicPort;
-    if (!port || SKIP_PORTS.has(port)) continue;
-
-    const containerName = (container.Names[0] ?? container.Id.slice(0, 12)).replace(/^\//, "");
-    const labelPath = container.Labels?.["ownmanagement.health"];
+    const labelPath = container.labels["ownmanagement.health"];
     const probe = labelPath ? await probePath(port, labelPath) : await probePort(port);
     if (!labelPath && !probe.isHttp) continue;
 
     const healthPath = labelPath ?? probe.healthPath;
+    const suggestedUrl = `http://127.0.0.1:${port}${healthPath ?? "/"}`;
 
     results.push({
-      command: container.Image,
+      command: container.image,
+      details: null,
       directory: null,
       healthPath,
-      key: `docker:${containerName}`,
-      name: container.Labels?.["ownmanagement.name"] ?? containerName,
+      key: `docker:${container.name}`,
+      kind: "http",
+      name: container.labels["ownmanagement.name"] ?? container.name,
       nameSource: "docker",
       port,
       statusCode: probe.statusCode,
-      suggestedUrl: `http://127.0.0.1:${port}${healthPath ?? "/"}`,
+      suggestedTarget: suggestedUrl,
+      suggestedUrl,
       via: "docker"
     });
   }
@@ -103,54 +166,23 @@ async function scanDocker(dockerHost: string | undefined): Promise<DiscoveredSer
   return results;
 }
 
-async function probePort(port: number): Promise<Probe> {
-  let isHttp = false;
-  let firstStatus: number | null = null;
-
-  for (const path of HEALTH_PATHS) {
-    const result = await probePath(port, path);
-
-    if (result.statusCode === null) {
-      // Not HTTP at all (or nothing answering), no point in trying more paths.
-      if (!isHttp) return { bodyName: null, healthPath: null, isHttp: false, statusCode: null };
-      continue;
-    }
-
-    isHttp = true;
-    firstStatus ??= result.statusCode;
-    if (result.healthPath) return result;
-  }
-
-  return { bodyName: null, healthPath: null, isHttp, statusCode: firstStatus };
-}
-
-async function probePath(port: number, path: string): Promise<Probe> {
-  try {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
-    });
-    const ok = response.status >= 200 && response.status < 300;
-    const bodyName = ok ? nameFromHealthBody(await readBodyStart(response)) : null;
-    if (!ok) await response.body?.cancel();
-
-    return { bodyName, healthPath: ok ? path : null, isHttp: true, statusCode: response.status };
-  } catch {
-    return { bodyName: null, healthPath: null, isHttp: false, statusCode: null };
-  }
-}
-
-/** Reads the first bytes of an answer and drops the rest, a health answer can be a large page. Leaving the loop cancels the stream. */
-async function readBodyStart(response: Response): Promise<string> {
-  const body = response.body as unknown as AsyncIterable<Uint8Array> | null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-
-  for await (const chunk of body ?? []) {
-    chunks.push(chunk);
-    size += chunk.length;
-    if (size >= MAX_BODY_BYTES) break;
-  }
-
-  return Buffer.concat(chunks).subarray(0, MAX_BODY_BYTES).toString("utf8");
+/** Running containers that no other find covers: their state is the only thing there is to watch. */
+function containerFinds(containers: RunningContainer[], claimedPorts: Set<number | null>, foundKeys: Set<string>): DiscoveredService[] {
+  return containers
+    .filter((container) => !foundKeys.has(`docker:${container.name}`) && !container.ports.some((port) => claimedPorts.has(port)))
+    .map((container) => ({
+      command: container.image,
+      details: null,
+      directory: null,
+      healthPath: null,
+      key: `docker:${container.name}`,
+      kind: "docker" as const,
+      name: container.labels["ownmanagement.name"] ?? container.name,
+      nameSource: "docker" as const,
+      port: container.ports[0] ?? null,
+      statusCode: null,
+      suggestedTarget: container.name,
+      suggestedUrl: container.name,
+      via: "docker" as const
+    }));
 }

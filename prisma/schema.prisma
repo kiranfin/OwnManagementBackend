@@ -815,8 +815,13 @@ model MonitoredService {
   id        String   @id @default(cuid())
   serverId  String
   name      String
-  healthUrl String
-  /// "2xx", "200" or "json" (2xx plus status ok in the JSON body).
+  /// "http", "minecraft", "tcp", "systemd" or "docker", see `src/server/check-target.ts`.
+  kind      String   @default("http")
+  /// What is checked, by kind: a URL, `host:port`, a systemd unit or a container name. The column kept its old name.
+  target    String   @map("healthUrl")
+  /// `followRedirects`, `certWarnDays`, `trackPlayers`, `restartWarnPerHour`, see `src/server/check-options.ts`.
+  options   Json?
+  /// "2xx", "200" or "json" (2xx plus status ok in the JSON body), only read by the "http" kind.
   expect    String   @default("2xx")
   timeoutMs Int      @default(5000)
   enabled   Boolean  @default(true)
@@ -859,6 +864,8 @@ model ServiceCheck {
   reason         String?
   error          String?
   processRunning Boolean?
+  /// Extra facts of the kind (players, version, certificate end, restarts, memory), see `CheckDetails` in `server.types.ts`.
+  details        Json?
 
   service MonitoredService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
 

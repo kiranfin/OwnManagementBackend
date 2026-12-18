@@ -27,7 +27,7 @@ describe("AgentCommandsService", () => {
 
   it("wakes a waiting poll when a command arrives", async () => {
     const poll = service.poll(server.id, new AbortController().signal);
-    const answer = service.request(server, { expect: "2xx", healthUrl: "http://localhost:1/h", timeoutMs: 1000, type: "test" });
+    const answer = service.request(server, { expect: "2xx", healthUrl: "http://localhost:1/h", kind: "http", options: null, target: "http://localhost:1/h", timeoutMs: 1000, type: "test" });
     const [command] = await poll;
 
     service.complete(server.id, command.id, result);

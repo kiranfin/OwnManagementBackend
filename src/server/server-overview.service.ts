@@ -78,14 +78,14 @@ export class ServerOverviewService {
   }
 }
 
-/** Paused services are left out. A service with an unknown status (agent gone) counts in the total only. */
+/** Paused services are left out. A service with an unknown status (agent gone) counts in the total only, a warning counts as slow. */
 export function countServices(services: ServiceView[]): ServiceCounts {
   const active = services.filter((service) => service.status !== "paused");
 
   return {
     offline: active.filter((service) => service.status === "offline").length,
     online: active.filter((service) => service.status === "online").length,
-    slow: active.filter((service) => service.status === "slow").length,
+    slow: active.filter((service) => service.status === "slow" || service.status === "warning").length,
     total: active.length
   };
 }
