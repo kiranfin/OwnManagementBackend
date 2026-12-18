@@ -4,7 +4,7 @@ import type { Request } from "express";
 import { AgentBundle, AgentBundleService } from "./agent-bundle.service";
 import { AgentCommand, AgentCommandsService } from "./agent-commands.service";
 import { AgentIngestService, AgentReportAnswer } from "./agent-ingest.service";
-import { AgentServer, AgentTokenGuard, CurrentAgentServer } from "./agent-token.guard";
+import { AgentIdentity, AgentTokenGuard, CurrentAgent } from "./agent-token.guard";
 import { AgentReportDto } from "./dto/agent.dto";
 import { ConnectProgressDto, EnrollDto } from "./dto/connect.dto";
 import { normalizeConnectCode } from "./connect-code";
@@ -30,17 +30,17 @@ export class AgentController {
   @Post("report")
   @HttpCode(200)
   @UseGuards(AgentTokenGuard)
-  report(@CurrentAgentServer() server: AgentServer, @Body() dto: AgentReportDto): Promise<AgentReportAnswer> {
-    return this.ingest.handleReport(server, dto);
+  report(@CurrentAgent() agent: AgentIdentity, @Body() dto: AgentReportDto): Promise<AgentReportAnswer> {
+    return this.ingest.handleReport(agent, dto);
   }
 
   /** Long poll: held open up to 25 seconds, answers at once when the app asked for a test, check or scan. */
   @Get("commands")
   @UseGuards(AgentTokenGuard)
-  commandsFor(@CurrentAgentServer() server: AgentServer, @Req() request: Request): Promise<AgentCommand[]> {
+  commandsFor(@CurrentAgent() agent: AgentIdentity, @Req() request: Request): Promise<AgentCommand[]> {
     const hangUp = new AbortController();
     request.on("close", () => hangUp.abort());
-    return this.commands.poll(server.id, hangUp.signal);
+    return this.commands.poll(agent.agentId, hangUp.signal);
   }
 
   /** Public on purpose: it contains the backend's address and no secret. Without a code it only updates or removes an agent. */
@@ -74,7 +74,7 @@ export class AgentController {
     return { success: true };
   }
 
-  /** The install script trades the code for this server's token. No login, the code is the proof. */
+  /** The install script trades the code for this machine's agent token. No login, the code is the proof. */
   @Post("enroll")
   @HttpCode(200)
   enroll(@Body() dto: EnrollDto, @Req() request: Request): Promise<EnrollAnswer> {

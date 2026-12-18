@@ -4,12 +4,16 @@ import { ServerColor, ServerHostInfo, ServerLive, ServerView, ServiceCounts } fr
 
 export const EMPTY_COUNTS: ServiceCounts = { offline: 0, online: 0, slow: 0, total: 0 };
 
-/** The app's picture of one server: the row, the newest live values and the counts of its backends. */
+/**
+ * The app's picture of one server: the row, the newest live values and the counts of its backends.
+ * `sharedWithOtherAccounts` only says that the agent also reports for another account, never whose.
+ */
 export function toServerView(
   server: Server,
   live: ServerLive | null,
   counts: ServiceCounts,
   latestAgentVersion: string | null,
+  sharedWithOtherAccounts: boolean,
   now = Date.now()
 ): ServerView {
   return {
@@ -17,6 +21,7 @@ export function toServerView(
     agent: {
       lastSeenAt: server.lastSeenAt?.toISOString() ?? null,
       outdated: Boolean(latestAgentVersion && server.agentVersion && server.agentVersion !== latestAgentVersion),
+      sharedWithOtherAccounts,
       state: agentStateOf(server.lastSeenAt, now),
       version: server.agentVersion
     },

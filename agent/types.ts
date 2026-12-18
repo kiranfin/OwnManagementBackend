@@ -147,6 +147,13 @@ export type EnrollHints = {
   model: string | null;
 };
 
-export type EnrollRequest = { code: string; machineId: string; info: HostInfo; hints: EnrollHints };
+export type EnrollRequest = {
+  code: string;
+  machineId: string;
+  /** `OM_TOKEN` of the existing `agent.env` of the same backend: lets a second account share this machine's agent. */
+  existingToken?: string;
+  info: HostInfo;
+  hints: EnrollHints;
+};
 
 export type EnrollAnswer = { serverId: string; name: string; token: string };

@@ -41,6 +41,15 @@ export function renderEnvFile(url: string, token: string, existing: string): str
   return `OM_URL=${url}\nOM_TOKEN=${token}\n${dockerHost ? `DOCKER_HOST=${dockerHost}\n` : ""}`;
 }
 
+/**
+ * The token this machine's agent already uses, but only for the same backend: it proves to the backend that the
+ * machine's agent may be shared with another account. A token of another backend is of no use there and is not sent.
+ */
+export function existingTokenFor(url: string, existing: string): string | undefined {
+  const values = parseEnvFile(existing);
+  return values.OM_URL?.replace(/\/+$/, "") === url && values.OM_TOKEN ? values.OM_TOKEN : undefined;
+}
+
 function readExisting(path: string): string {
   try {
     return readFileSync(path, "utf8");
@@ -54,15 +63,17 @@ export async function enroll(url: string, code: string, path: string = settingsP
   const machineId = readMachineId(readTextFile);
   if (!machineId) throw new Error("Auf diesem Rechner gibt es keine /etc/machine-id, der Agent kann ihn nicht wiedererkennen");
 
+  const existing = readExisting(path);
   const answer: EnrollAnswer = await enrollWithBackend(url, {
     code,
+    existingToken: existingTokenFor(url, existing),
     hints: readHints(readTextFile),
     info: await readHostInfo(),
     machineId
   });
 
   mkdirSync(dirname(path), { mode: 0o755, recursive: true });
-  writeFileSync(path, renderEnvFile(url, answer.token, readExisting(path)), { mode: 0o600 });
+  writeFileSync(path, renderEnvFile(url, answer.token, existing), { mode: 0o600 });
 
   return answer.name;
 }

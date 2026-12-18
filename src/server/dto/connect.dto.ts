@@ -50,6 +50,12 @@ export class EnrollDto {
   /** Content of `/etc/machine-id`. Only its hash is stored. */
   @IsString() @MinLength(8) @MaxLength(128) machineId!: string;
 
+  /**
+   * The token the agent on this machine already has (`OM_TOKEN` of its `agent.env`). Only a script running as root on
+   * the machine can send it, so it is the proof that this account may share the machine's agent with the other accounts.
+   */
+  @IsOptional() @IsString() @MinLength(1) @MaxLength(256) existingToken?: string;
+
   @ValidateNested()
   @Type(() => HostInfoDto)
   info!: HostInfoDto;

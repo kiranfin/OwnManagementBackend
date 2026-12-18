@@ -14,11 +14,13 @@ export type AgentCommand =
   | { id: string; type: "discover" };
 
 type CommandInput = AgentCommand extends infer Command ? (Command extends { id: string } ? Omit<Command, "id"> : never) : never;
-type Pending = { serverId: string; resolve: (result: HealthResultDto | null) => void; timer: NodeJS.Timeout };
+type Pending = { agentId: string; resolve: (result: HealthResultDto | null) => void; timer: NodeJS.Timeout };
 
 /**
  * Work the app wants an agent to do right now. The backend never calls an agent (it may sit behind NAT), so
  * commands wait here until the agent's long poll picks them up, and the answer comes back in its next report.
+ * Everything is keyed by the agent: one agent can serve the servers of several accounts. `name` is the server the
+ * account asked about, it only goes into the timeout message.
  */
 @Injectable()
 export class AgentCommandsService {
@@ -27,52 +29,52 @@ export class AgentCommandsService {
   private readonly wakeups = new Map<string, Set<() => void>>();
 
   /** Queues a command and waits for the agent's answer. Rejects with 504 when the agent stays silent. */
-  request(server: { id: string; name: string }, input: CommandInput): Promise<HealthResultDto | null> {
+  request(target: { agentId: string; name: string }, input: CommandInput): Promise<HealthResultDto | null> {
     const command = { ...input, id: randomUUID() } as AgentCommand;
 
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(command.id);
-        this.queues.set(server.id, (this.queues.get(server.id) ?? []).filter((queued) => queued.id !== command.id));
-        reject(new GatewayTimeoutException(`Der Agent auf ${server.name} hat nicht geantwortet`));
+        this.queues.set(target.agentId, (this.queues.get(target.agentId) ?? []).filter((queued) => queued.id !== command.id));
+        reject(new GatewayTimeoutException(`Der Agent auf ${target.name} hat nicht geantwortet`));
       }, COMMAND_TIMEOUT_MS);
       // A scan asked for right after enroll may never be answered, that must not keep a stopping process alive.
       timer.unref();
 
-      this.pending.set(command.id, { resolve, serverId: server.id, timer });
-      this.queues.set(server.id, [...(this.queues.get(server.id) ?? []), command]);
-      this.wakeups.get(server.id)?.forEach((wake) => wake());
+      this.pending.set(command.id, { agentId: target.agentId, resolve, timer });
+      this.queues.set(target.agentId, [...(this.queues.get(target.agentId) ?? []), command]);
+      this.wakeups.get(target.agentId)?.forEach((wake) => wake());
     });
   }
 
   /** The agent's long poll: answers at once when commands are queued, otherwise holds until one arrives. */
-  async poll(serverId: string, aborted: AbortSignal): Promise<AgentCommand[]> {
-    if (!this.queues.get(serverId)?.length) await this.waitForWork(serverId, aborted);
-    return this.drain(serverId);
+  async poll(agentId: string, aborted: AbortSignal): Promise<AgentCommand[]> {
+    if (!this.queues.get(agentId)?.length) await this.waitForWork(agentId, aborted);
+    return this.drain(agentId);
   }
 
-  /** Called with the answers of a report. An agent can only answer commands of its own server. */
-  complete(serverId: string, commandId: string, result: HealthResultDto | null) {
+  /** Called with the answers of a report. An agent can only answer commands that were queued for itself. */
+  complete(agentId: string, commandId: string, result: HealthResultDto | null) {
     const pending = this.pending.get(commandId);
-    if (!pending || pending.serverId !== serverId) return;
+    if (!pending || pending.agentId !== agentId) return;
 
     clearTimeout(pending.timer);
     this.pending.delete(commandId);
     pending.resolve(result);
   }
 
-  private drain(serverId: string) {
-    const commands = this.queues.get(serverId) ?? [];
-    this.queues.delete(serverId);
+  private drain(agentId: string) {
+    const commands = this.queues.get(agentId) ?? [];
+    this.queues.delete(agentId);
     return commands;
   }
 
-  private waitForWork(serverId: string, aborted: AbortSignal) {
+  private waitForWork(agentId: string, aborted: AbortSignal) {
     if (aborted.aborted) return Promise.resolve();
 
     return new Promise<void>((resolve) => {
-      const wakeups = this.wakeups.get(serverId) ?? new Set<() => void>();
-      this.wakeups.set(serverId, wakeups);
+      const wakeups = this.wakeups.get(agentId) ?? new Set<() => void>();
+      this.wakeups.set(agentId, wakeups);
 
       const done = () => {
         clearTimeout(timer);

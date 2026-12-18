@@ -128,7 +128,14 @@ export type ServerView = {
   provider: string | null;
   location: string | null;
   address: string | null;
-  agent: { state: AgentState; lastSeenAt: string | null; version: string | null; outdated: boolean };
+  agent: {
+    state: AgentState;
+    lastSeenAt: string | null;
+    version: string | null;
+    outdated: boolean;
+    /** The agent also reports for another account. Only that fact, never the other account's name or backends. */
+    sharedWithOtherAccounts: boolean;
+  };
   info: ServerHostInfo | null;
   live: ServerLive | null;
   traffic: { month: string | null; inBytes: number; outBytes: number };

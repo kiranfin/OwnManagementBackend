@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BackendError } from "./client";
-import { enroll, readHints, readMachineId, readTextFile, renderEnvFile } from "./enroll";
+import { enroll, existingTokenFor, readHints, readMachineId, readTextFile, renderEnvFile } from "./enroll";
 
 type Files = Record<string, string>;
 const reader = (files: Files) => (path: string) => files[path] ?? null;
@@ -56,6 +56,17 @@ describe("renderEnvFile", () => {
   });
 });
 
+describe("existingTokenFor", () => {
+  it("returns the token only for the same backend, ignoring a trailing slash", () => {
+    const existing = "OM_URL=https://om.example.com/\nOM_TOKEN=old\n";
+
+    expect(existingTokenFor("https://om.example.com", existing)).toBe("old");
+    expect(existingTokenFor("https://other.example.com", existing)).toBeUndefined();
+    expect(existingTokenFor("https://om.example.com", "")).toBeUndefined();
+    expect(existingTokenFor("https://om.example.com", "OM_URL=https://om.example.com\n")).toBeUndefined();
+  });
+});
+
 describe("enroll", () => {
   const dir = () => mkdtempSync(join(tmpdir(), "om-agent-"));
 
@@ -88,5 +99,30 @@ describe("enroll", () => {
     await expect(failure).rejects.toMatchObject({ detail: "Der Befehl ist abgelaufen, hol dir in der App einen neuen", status: 410 });
     delete process.env.OM_MACHINE_ID;
     expect(existsSync(path)).toBe(false);
+  });
+
+  it("sends the token of an earlier install of the same backend so the agent can be shared", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify({ name: "box", serverId: "s2", token: "new" }), { status: 200 }));
+    const path = join(dir(), "agent.env");
+    writeFileSync(path, "OM_URL=https://om.example.com\nOM_TOKEN=old\n");
+    process.env.OM_MACHINE_ID = "machine-1";
+
+    await enroll("https://om.example.com", "7KQ4MZ2P", path);
+
+    delete process.env.OM_MACHINE_ID;
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string)).toMatchObject({ existingToken: "old" });
+    expect(readFileSync(path, "utf8")).toBe("OM_URL=https://om.example.com\nOM_TOKEN=new\n");
+  });
+
+  it("sends no token when the old settings belong to another backend", async () => {
+    const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue(new Response(JSON.stringify({ name: "box", serverId: "s2", token: "new" }), { status: 200 }));
+    const path = join(dir(), "agent.env");
+    writeFileSync(path, "OM_URL=https://elsewhere.example.com\nOM_TOKEN=old\n");
+    process.env.OM_MACHINE_ID = "machine-1";
+
+    await enroll("https://om.example.com", "7KQ4MZ2P", path);
+
+    delete process.env.OM_MACHINE_ID;
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string)).not.toHaveProperty("existingToken");
   });
 });

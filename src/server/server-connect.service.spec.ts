@@ -8,6 +8,7 @@ import { hashConnectCode } from "./connect-code";
 import { EnrollDto } from "./dto/connect.dto";
 import { ServerChanges } from "./server-changes";
 import { ServerConnectService } from "./server-connect.service";
+import { ServerLiveStore } from "./server-live.store";
 
 const NOW = new Date("2026-12-17T12:00:00Z");
 const BASE_URL = "https://om.example.com";
@@ -39,15 +40,38 @@ const dto = (overrides: Partial<EnrollDto> = {}): EnrollDto => ({
   ...overrides
 });
 
-type BuildOptions = { code?: ServerConnectCode | null; claimed?: number; moved?: number; sameMachine?: { id: string; name: string } | null; servers?: { color: string; short: string; sortOrder: number }[] };
+type Agent = { id: string };
+type BuildOptions = {
+  code?: ServerConnectCode | null;
+  claimed?: number;
+  moved?: number;
+  /** The agent the existing token belongs to. */
+  agentByToken?: Agent | null;
+  /** The agent of the same machine that already has a server of the account. */
+  agentByMachine?: Agent | null;
+  /** The account's server on the found agent. */
+  ownServer?: { id: string; name: string } | null;
+  /** Agent a bound server sits on before the reconnect. */
+  previousAgentId?: string;
+  agentDeleted?: number;
+  servers?: { color: string; short: string; sortOrder: number; userId?: string }[];
+};
 
 function build(options: BuildOptions = {}) {
   const tx = {
     server: {
       create: jest.fn((args: { data: Record<string, unknown> }) => Promise.resolve({ id: "new", name: args.data.name as string })),
-      findFirst: jest.fn(() => Promise.resolve(options.sameMachine ?? null)),
-      findMany: jest.fn(() => Promise.resolve(options.servers ?? [])),
+      findFirst: jest.fn(() => Promise.resolve(options.ownServer ?? null)),
+      findMany: jest.fn(() => Promise.resolve((options.servers ?? []).map((entry) => ({ userId: "u1", ...entry })))),
+      findUnique: jest.fn(() => Promise.resolve({ agentId: options.previousAgentId ?? "a-old" })),
       update: jest.fn((args: { where: { id: string } }) => Promise.resolve({ id: args.where.id, name: "Existing" }))
+    },
+    serverAgent: {
+      create: jest.fn((args: { data: Record<string, unknown> }) => Promise.resolve({ id: "a-new", ...args.data })),
+      deleteMany: jest.fn(() => Promise.resolve({ count: options.agentDeleted ?? 0 })),
+      findFirst: jest.fn(() => Promise.resolve(options.agentByMachine ?? null)),
+      findUnique: jest.fn(() => Promise.resolve(options.agentByToken ?? null)),
+      update: jest.fn((args: { where: { id: string }; data: Record<string, unknown> }) => Promise.resolve({ id: args.where.id, ...args.data }))
     },
     serverConnectCode: { updateMany: jest.fn(() => Promise.resolve({ count: options.claimed ?? 1 })) }
   };
@@ -71,9 +95,11 @@ function build(options: BuildOptions = {}) {
   const changed = jest.fn();
   changes.subscribe(changed);
   const commands = { request: jest.fn(() => Promise.resolve(null)) };
-  const service = new ServerConnectService(changes, commands as unknown as AgentCommandsService, hub, prisma as unknown as PrismaService);
+  const store = new ServerLiveStore();
+  const forgetAgent = jest.spyOn(store, "forgetAgent");
+  const service = new ServerConnectService(changes, commands as unknown as AgentCommandsService, hub, prisma as unknown as PrismaService, store);
 
-  return { changed, commands, events, prisma, service, tx };
+  return { changed, commands, events, forgetAgent, prisma, service, tx };
 }
 
 describe("ServerConnectService", () => {
@@ -292,20 +318,20 @@ describe("ServerConnectService", () => {
   });
 
   describe("enroll", () => {
-    it("creates the server with the entered name and address, tells the app and asks for a scan", async () => {
+    it("creates agent and server with the entered name and address, tells the app and asks for a scan", async () => {
       const { changed, commands, events, service, tx } = build({ servers: [{ color: "blue", short: "KI", sortOrder: 3 }] });
 
       const answer = await service.enroll(dto(), "203.0.113.7");
 
-      expect(answer).toMatchObject({ name: "kiranfin", serverId: "new" });
+      expect(answer).toEqual({ name: "kiranfin", serverId: "new", token: expect.any(String) as string });
       expect(answer.token).toHaveLength(43);
+      expect(tx.serverAgent.create).toHaveBeenCalledWith({ data: { machineIdHash: hashAgentToken("machine-1"), tokenHash: hashAgentToken(answer.token) } });
       expect(tx.server.create).toHaveBeenCalledWith({
         data: {
           address: "203.0.113.7",
-          agentTokenHash: hashAgentToken(answer.token),
+          agentId: "a-new",
           color: "teal",
           connectCodeId: "c1",
-          machineIdHash: hashAgentToken("machine-1"),
           name: "kiranfin",
           provider: "Hetzner",
           short: "KIR",
@@ -317,7 +343,7 @@ describe("ServerConnectService", () => {
         { addressMatch: { from: "203.0.113.7", matches: true }, connectId: "c1", failReason: null, server: { id: "new", name: "kiranfin" }, stage: "enrolled", type: "connect.progress" }
       ]);
       expect(changed).toHaveBeenCalledWith("u1");
-      expect(commands.request).toHaveBeenCalledWith({ id: "new", name: "kiranfin" }, { type: "discover" });
+      expect(commands.request).toHaveBeenCalledWith({ agentId: "a-new", name: "kiranfin" }, { type: "discover" });
     });
 
     it("reports another source address as a hint and keeps it for polling", async () => {
@@ -338,30 +364,73 @@ describe("ServerConnectService", () => {
       expect(events).toEqual([expect.objectContaining({ addressMatch: null })]);
     });
 
-    it("reconnects the server of the same machine instead of adding a second one", async () => {
-      const { service, tx } = build({ sameMachine: { id: "s7", name: "Home" } });
+    it("reconnects the account's server of the same machine instead of adding a second one", async () => {
+      const { service, tx } = build({ agentByMachine: { id: "a7" }, ownServer: { id: "s7", name: "Home" } });
 
       const answer = await service.enroll(dto());
 
       expect(answer).toMatchObject({ serverId: "s7" });
+      expect(tx.serverAgent.findFirst).toHaveBeenCalledWith({ where: { machineIdHash: hashAgentToken("machine-1"), servers: { some: { userId: "u1" } } } });
+      expect(tx.serverAgent.create).not.toHaveBeenCalled();
       expect(tx.server.create).not.toHaveBeenCalled();
-      expect(tx.server.update).toHaveBeenCalledWith({
-        data: { agentTokenHash: hashAgentToken(answer.token), connectCodeId: "c1", machineIdHash: hashAgentToken("machine-1") },
-        where: { id: "s7" }
-      });
+      expect(tx.serverAgent.update).toHaveBeenCalledWith({ data: { machineIdHash: hashAgentToken("machine-1"), tokenHash: hashAgentToken(answer.token) }, where: { id: "a7" } });
+      expect(tx.server.update).toHaveBeenCalledWith({ data: { connectCodeId: "c1" }, where: { id: "s7" } });
     });
 
-    it("gives a bound code's server the new token and leaves its name alone", async () => {
-      const { service, tx } = build({ code: codeRow({ serverId: "s1" }) });
+    it("links a second account to the agent whose token the script knows, with a server of its own", async () => {
+      const { changed, commands, service, tx } = build({ agentByToken: { id: "a1" }, servers: [{ color: "blue", short: "AA", sortOrder: 0, userId: "u1" }, { color: "teal", short: "BB", sortOrder: 0, userId: "u2" }] });
+
+      const answer = await service.enroll(dto({ existingToken: "old-token" }));
+
+      expect(tx.serverAgent.findUnique).toHaveBeenCalledWith({ where: { tokenHash: hashAgentToken("old-token") } });
+      expect(tx.serverAgent.create).not.toHaveBeenCalled();
+      expect(tx.serverAgent.update).toHaveBeenCalledWith({ data: { machineIdHash: hashAgentToken("machine-1"), tokenHash: hashAgentToken(answer.token) }, where: { id: "a1" } });
+      expect(tx.server.create).toHaveBeenCalledWith({ data: expect.objectContaining({ agentId: "a1", userId: "u1" }) as unknown });
+      expect(commands.request).toHaveBeenCalledWith({ agentId: "a1", name: "kiranfin" }, { type: "discover" });
+      expect(changed).toHaveBeenCalledWith("u1");
+      expect(changed).toHaveBeenCalledWith("u2");
+    });
+
+    it("does not link to an agent by machine id alone, only to one the account already has a server on", async () => {
+      const { service, tx } = build({ agentByToken: null });
+
+      await service.enroll(dto({ existingToken: "wrong-token" }));
+
+      expect(tx.serverAgent.findFirst).toHaveBeenCalledWith({ where: expect.objectContaining({ servers: { some: { userId: "u1" } } }) as unknown });
+      expect(tx.serverAgent.create).toHaveBeenCalledTimes(1);
+      expect(tx.server.create).toHaveBeenCalledWith({ data: expect.objectContaining({ agentId: "a-new" }) as unknown });
+    });
+
+    it("gives a bound code's server the agent and leaves its name alone", async () => {
+      const { service, tx } = build({ code: codeRow({ serverId: "s1" }), previousAgentId: "a1", agentByMachine: { id: "a1" } });
 
       await service.enroll(dto());
 
       expect(tx.server.create).not.toHaveBeenCalled();
-      expect(tx.server.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "s1" } }));
+      expect(tx.server.update).toHaveBeenCalledWith({ data: { agentId: "a1", connectCodeId: "c1" }, where: { id: "s1" } });
+      expect(tx.serverAgent.deleteMany).not.toHaveBeenCalled();
     });
 
-    it("refuses a bound code on a machine that is already another server", async () => {
-      const { events, service } = build({ code: codeRow({ serverId: "s1" }), sameMachine: { id: "s2", name: "Other" } });
+    it("moves a bound server off its dead agent and removes that agent when nothing else uses it", async () => {
+      const { forgetAgent, service, tx } = build({ agentDeleted: 1, code: codeRow({ serverId: "s1" }), previousAgentId: "dead" });
+
+      await service.enroll(dto());
+
+      expect(tx.server.update).toHaveBeenCalledWith({ data: { agentId: "a-new", connectCodeId: "c1" }, where: { id: "s1" } });
+      expect(tx.serverAgent.deleteMany).toHaveBeenCalledWith({ where: { id: "dead", servers: { none: {} } } });
+      expect(forgetAgent).toHaveBeenCalledWith("dead");
+    });
+
+    it("keeps the old agent when another account still has a server on it", async () => {
+      const { forgetAgent, service } = build({ agentDeleted: 0, code: codeRow({ serverId: "s1" }), previousAgentId: "shared" });
+
+      await service.enroll(dto());
+
+      expect(forgetAgent).not.toHaveBeenCalled();
+    });
+
+    it("refuses a bound code on a machine where the account has another server", async () => {
+      const { events, service } = build({ agentByMachine: { id: "a2" }, code: codeRow({ serverId: "s1" }), ownServer: { id: "s2", name: "Other" } });
 
       await expect(service.enroll(dto())).rejects.toThrow(ConflictException);
       expect(events).toEqual([]);
