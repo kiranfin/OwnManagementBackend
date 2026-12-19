@@ -57,6 +57,13 @@ export function deltaOf(points: SnapshotPoint[]): number | null {
   return points[points.length - 1].totalCents - points[0].totalCents;
 }
 
+/** The change of `deltaOf` in basis points of the first point. `null` while there is only one point or the start was zero. */
+export function deltaBpOf(points: SnapshotPoint[]): number | null {
+  if (points.length < 2 || points[0].totalCents <= 0) return null;
+
+  return Math.round(((points[points.length - 1].totalCents - points[0].totalCents) / points[0].totalCents) * 10_000);
+}
+
 /** Today's point is the live total, not the snapshot of the last sync, so the chart ends on the number shown above it. */
 export function withLiveTotal(rows: SnapshotPoint[], today: string, totalCents: number): SnapshotPoint[] {
   return [...rows.filter((row) => row.day !== today), { day: today, totalCents }];

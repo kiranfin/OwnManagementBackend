@@ -1,11 +1,22 @@
 {
   "ok": true,
+  "command": "broker.transactions",
   "data": {
-    "items": [
-      { "id": "tx_1001", "date": "2026-12-15T08:00:00Z", "type": "savings_plan", "name": "iShares Core MSCI World", "isin": "IE00B4L5Y983", "amount": "-150.00", "status": "executed" },
-      { "id": "tx_1000", "date": "2026-12-01T08:00:00Z", "type": "deposit", "name": "Einzahlung", "amount": "500.00", "status": "executed" },
-      { "id": "tx_0999", "date": "2026-11-27T08:00:00Z", "type": "buy", "name": "Vanguard FTSE All-World", "amount": "-250.00", "status": "pending" }
-    ],
-    "cursor": "c_next_page"
+    "account_id": "acBBBBBBBBBBBBBBBBBBBB",
+    "portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA",
+    "resolution": { "account": "auto", "portfolio": "context" },
+    "result": {
+      "account_id": "acBBBBBBBBBBBBBBBBBBBB",
+      "count": 4,
+      "cursor": "c_next_page",
+      "items": [
+        { "amount": -149.9999, "currency": "EUR", "custodian": "BAADER", "description": "Example World ETF", "id": "tx_1001", "is_cancellation": false, "isin": "IE0000000001", "last_event_datetime": "2026-12-15T08:00:06.482Z", "quantity": 1.85, "security_transaction_type": "SAVINGS_PLAN", "side": "BUY", "status": "SETTLED", "summary_type": "BrokerSecurityTransactionSummary", "type": "SECURITY_TRANSACTION", "unknown_summary_type": false },
+        { "amount": 500, "cash_transaction_type": "DEPOSIT", "currency": "EUR", "description": "", "id": "tx_1000", "is_cancellation": false, "last_event_datetime": "2026-12-01T00:00:00.000Z", "status": "SETTLED", "summary_type": "BrokerCashTransactionSummary", "type": "CASH_TRANSACTION", "unknown_summary_type": false },
+        { "amount": 17.87, "cash_transaction_type": "DISTRIBUTION", "currency": "EUR", "description": "Example World ETF", "id": "tx_0999", "is_cancellation": false, "last_event_datetime": "2026-11-27T00:00:00.000Z", "status": "SETTLED", "summary_type": "BrokerCashTransactionSummary", "type": "CASH_TRANSACTION", "unknown_summary_type": false },
+        { "amount": -250, "currency": "EUR", "description": "Example Emerging ETF", "id": "tx_0998", "is_cancellation": false, "isin": "IE0000000002", "last_event_datetime": "2026-11-20T09:00:00.000Z", "quantity": 8.4, "security_transaction_type": "SINGLE", "side": "BUY", "status": "PENDING", "summary_type": "BrokerSecurityTransactionSummary", "type": "SECURITY_TRANSACTION", "unknown_summary_type": false }
+      ],
+      "portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA",
+      "total": 4
+    }
   }
 }

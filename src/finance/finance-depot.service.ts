@@ -2,8 +2,8 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { FinanceAccountKind, FinanceHolding } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { FinanceChartService } from "./finance-chart.service";
-import { depotDayChange, holdingGain } from "./finance-depot-math";
-import { ChartRange, SnapshotPoint, deltaOf } from "./finance-snapshot";
+import { depotDayChange, depotGain, holdingGain } from "./finance-depot-math";
+import { ChartRange, SnapshotPoint, deltaBpOf, deltaOf } from "./finance-snapshot";
 import { AccountView, ConnectionView, centsOf, toAccountView, toConnectionView } from "./finance-views";
 import { readScalableState } from "./finance-state";
 
@@ -25,9 +25,10 @@ export type SavingsPlanView = { amountCents: number; id: string; interval: strin
 export type DepotView = {
   account: AccountView;
   cash: AccountView | null;
-  chart: { deltaCents: number | null; points: SnapshotPoint[]; range: ChartRange; source: "scalable" | "snapshots" };
+  chart: { deltaBp: number | null; deltaCents: number | null; points: SnapshotPoint[]; range: ChartRange; source: "scalable" | "snapshots" };
   connection: ConnectionView;
   dayChange: { bp: number; cents: number } | null;
+  gain: { bp: number; cents: number } | null;
   holdings: HoldingView[];
   savingsPlans: SavingsPlanView[];
 };
@@ -67,16 +68,19 @@ export class FinanceDepotService {
     if (!depot) throw new NotFoundException("Es ist kein Depot verbunden.");
 
     const cash = await this.prisma.financeAccount.findFirst({ where: { connectionId: depot.connectionId, kind: FinanceAccountKind.CASH, visible: true } });
-    const chart = await this.charts.get(userId, depot.connectionId, readScalableState(depot.connection.state).portfolioId, range, now);
+    const portfolioId = readScalableState(depot.connection.state).portfolioId;
+    const chart = await this.charts.get(userId, depot.connectionId, portfolioId, range, now);
+    const today = portfolioId ? await this.charts.today(depot.connectionId, portfolioId, now) : null;
     const value = centsOf(depot.balanceCents) ?? 0;
     const values = depot.holdings.map((holding) => ({ costCents: centsOf(holding.costCents), dayChangeBp: holding.dayChangeBp, valueCents: centsOf(holding.valueCents) }));
 
     return {
       account: toAccountView(depot, depot.connection),
       cash: cash ? toAccountView(cash, depot.connection) : null,
-      chart: { deltaCents: deltaOf(chart.points), points: chart.points, range, source: chart.source },
+      chart: { deltaBp: chart.performance?.bp ?? deltaBpOf(chart.points), deltaCents: chart.performance?.cents ?? deltaOf(chart.points), points: chart.points, range, source: chart.source },
       connection: toConnectionView(depot.connection),
-      dayChange: depotDayChange(values),
+      dayChange: today ?? depotDayChange(values),
+      gain: depotGain(values),
       holdings: depot.holdings.map((holding) => toHoldingView(holding, value)),
       savingsPlans: depot.savingsPlans.map((plan) => ({ amountCents: Number(plan.amountCents), id: plan.id, interval: plan.interval, isin: plan.isin, name: plan.name, nextDate: plan.nextDate }))
     };

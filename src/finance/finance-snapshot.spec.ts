@@ -1,5 +1,5 @@
 import { FinanceAccountKind } from "@prisma/client";
-import { dayKey, deltaOf, pointsForRange, shiftDay, snapshotTotals, withLiveTotal } from "./finance-snapshot";
+import { dayKey, deltaBpOf, deltaOf, pointsForRange, shiftDay, snapshotTotals, withLiveTotal } from "./finance-snapshot";
 
 describe("snapshot math", () => {
   it("takes the day of the app's time zone, not of UTC", () => {
@@ -45,6 +45,12 @@ describe("snapshot math", () => {
   it("has no change while there is a single point", () => {
     expect(deltaOf([{ day: "2026-12-19", totalCents: 1 }])).toBeNull();
     expect(deltaOf([])).toBeNull();
+    expect(deltaBpOf([{ day: "2026-12-19", totalCents: 1 }])).toBeNull();
+  });
+
+  it("gives the change in basis points of the first point, and none from a start of zero", () => {
+    expect(deltaBpOf([{ day: "2026-12-01", totalCents: 100000 }, { day: "2026-12-19", totalCents: 106070 }])).toBe(607);
+    expect(deltaBpOf([{ day: "2026-12-01", totalCents: 0 }, { day: "2026-12-19", totalCents: 5 }])).toBeNull();
   });
 });
 

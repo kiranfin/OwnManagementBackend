@@ -1,1 +1,1 @@
-{ "ok": true, "data": { "status": "selection_required", "portfolios": [ { "id": "pf_8c1d2e", "name": "Hauptdepot" }, { "id": "pf_77aa01", "name": "Kinderdepot" } ] } }
+{ "ok": true, "command": "broker.portfolios", "data": { "portfolios": [ { "portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA" } ], "resolution": { "auto_resolved_portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA", "status": "auto_resolved" } } }

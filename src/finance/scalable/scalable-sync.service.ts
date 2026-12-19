@@ -5,8 +5,9 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { Flow } from "../fints/fints-flow";
 import { bookingHash } from "../fints/fints-mapper";
 import { FinanceBook } from "../finance-book.service";
+import { FinanceChartService } from "../finance-chart.service";
 import { readScalableState } from "../finance-state";
-import { mapCashBalanceCents, mapHoldings, mapSavingsPlans, mapTransactions, ScHolding, ScTransaction } from "./scalable-mapper";
+import { mapCashBalanceCents, mapHoldings, mapQuoteDayChangeBp, mapSavingsPlans, mapTransactions, ScHolding, ScTransaction } from "./scalable-mapper";
 import { isSessionExpired } from "./sc-errors";
 import { ScRunner } from "./sc-runner";
 
@@ -28,7 +29,8 @@ export class ScalableSyncService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: ScRunner,
-    private readonly book: FinanceBook
+    private readonly book: FinanceBook,
+    private readonly charts: FinanceChartService
   ) {}
 
   /** Never throws. A finished login (`expired`) shows up as status EXPIRED, not as a failure. */
@@ -50,6 +52,7 @@ export class ScalableSyncService {
       await this.read(connection, portfolioId, now);
       await this.book.markSuccess(connection.id, now);
       await this.book.recordSnapshot(connection.userId, now);
+      this.warmCharts(connection.id, portfolioId);
 
       return done;
     } catch (error) {
@@ -57,6 +60,13 @@ export class ScalableSyncService {
     } finally {
       this.running.delete(connection.id);
     }
+  }
+
+  /** The charts take a few CLI calls, so the sync does not wait for them: the next time the screens ask, they are in the cache. */
+  private warmCharts(connectionId: string, portfolioId: string): void {
+    this.charts.warm(connectionId, portfolioId).catch((error: unknown) => {
+      this.logger.warn(`Warming the Scalable charts of ${connectionId} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+    });
   }
 
   private async handleFailure(connection: FinanceConnection, error: unknown, now: Date): Promise<Flow<void>> {
@@ -79,7 +89,7 @@ export class ScalableSyncService {
     await this.runner.runJson(id, "selectPortfolio", { portfolioId });
 
     const cashCents = mapCashBalanceCents(await this.runner.runJson(id, "cashBreakdown"));
-    const holdings = mapHoldings(await this.runner.runJson(id, "holdings"));
+    const holdings = await this.withDayChanges(id, mapHoldings(await this.runner.runJson(id, "holdings")));
     const plans = mapSavingsPlans(await this.runner.runJson(id, "savingsPlans"));
     const known = await this.prisma.financeTransaction.count({ where: { account: { connectionId: id } } });
     const transactions = await this.readTransactions(id, known > 0 ? 1 : MAX_TRANSACTION_PAGES);
@@ -89,6 +99,29 @@ export class ScalableSyncService {
     await this.replaceHoldings(depot.id, holdings);
     await this.replacePlans(depot.id, plans);
     await this.saveTransactions(depot.id, transactions);
+  }
+
+  /** The holdings list has no change of today, the quote of each security does. One failing quote only leaves that one unknown. */
+  private async withDayChanges(connectionId: string, holdings: ScHolding[]): Promise<ScHolding[]> {
+    const result: ScHolding[] = [];
+
+    for (const holding of holdings) {
+      result.push(holding.dayChangeBp === null ? { ...holding, dayChangeBp: await this.dayChangeOf(connectionId, holding.isin) } : holding);
+    }
+
+    return result;
+  }
+
+  private async dayChangeOf(connectionId: string, isin: string): Promise<number | null> {
+    try {
+      return mapQuoteDayChangeBp(await this.runner.runJson(connectionId, "quote", { isin }));
+    } catch (error) {
+      if (isSessionExpired(error)) throw error;
+
+      this.logger.warn(`Quote of a position of ${connectionId} failed: ${error instanceof Error ? error.message : "unknown error"}`);
+
+      return null;
+    }
   }
 
   private async readTransactions(connectionId: string, maxPages: number): Promise<ScTransaction[]> {

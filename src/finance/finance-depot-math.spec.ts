@@ -1,4 +1,4 @@
-import { depotDayChange, holdingGain } from "./finance-depot-math";
+import { depotDayChange, depotGain, holdingGain } from "./finance-depot-math";
 
 describe("depotDayChange", () => {
   it("works out the change since yesterday from the day change of each holding", () => {
@@ -27,5 +27,22 @@ describe("holdingGain", () => {
   it("is null without a cost", () => {
     expect(holdingGain({ costCents: null, dayChangeBp: null, valueCents: 100 })).toBeNull();
     expect(holdingGain({ costCents: 0, dayChangeBp: null, valueCents: 100 })).toBeNull();
+  });
+});
+
+describe("depotGain", () => {
+  it("sums value and cost of the positions with a known cost", () => {
+    expect(
+      depotGain([
+        { costCents: 100000, dayChangeBp: null, valueCents: 120000 },
+        { costCents: 50000, dayChangeBp: null, valueCents: 45000 },
+        { costCents: null, dayChangeBp: null, valueCents: 99999 }
+      ])
+    ).toEqual({ bp: 1000, cents: 15000 });
+  });
+
+  it("is null when no cost is known", () => {
+    expect(depotGain([{ costCents: null, dayChangeBp: null, valueCents: 100 }])).toBeNull();
+    expect(depotGain([])).toBeNull();
   });
 });

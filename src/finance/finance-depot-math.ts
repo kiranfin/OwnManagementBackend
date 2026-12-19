@@ -33,3 +33,18 @@ export function holdingGain(holding: HoldingValues): { bp: number; cents: number
 
   return { bp: Math.round((cents / holding.costCents) * 10_000), cents };
 }
+
+/** What the whole depot gained since the purchases: the sum over the positions whose cost is known, as a share of that cost. */
+export function depotGain(holdings: HoldingValues[]): { bp: number; cents: number } | null {
+  let cost = 0;
+  let value = 0;
+
+  for (const holding of holdings) {
+    if (holding.valueCents === null || holding.costCents === null || holding.costCents <= 0) continue;
+
+    cost += holding.costCents;
+    value += holding.valueCents;
+  }
+
+  return cost > 0 ? { bp: Math.round(((value - cost) / cost) * 10_000), cents: value - cost } : null;
+}

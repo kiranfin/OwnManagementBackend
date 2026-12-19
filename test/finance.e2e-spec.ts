@@ -55,7 +55,7 @@ const login = { child: { kill: () => undefined }, exitCode: null as number | nul
 const fakeRunner = {
   removeFolder: () => Promise.resolve(),
   runJson: (_id: string, name: string) => {
-    const files: Record<string, string> = { cashBreakdown: "cash-breakdown.json", holdings: "holdings.json", portfolios: "portfolios.json", savingsPlans: "savings-plans.json", transactions: "transactions.json" };
+    const files: Record<string, string> = { cashBreakdown: "cash-breakdown.json", chart: "chart.json", holdings: "holdings.json", portfolios: "portfolios.json", quote: "quote.json", savingsPlans: "savings-plans.json", transactions: "transactions.json" };
 
     return Promise.resolve(files[name] ? fixture(files[name]) : { data: {}, ok: true });
   },
@@ -204,11 +204,11 @@ describe("Finanzen (e2e)", () => {
       const done = (await api().get(`/scalable/login/${connectionId}`).expect(200)).body as { portfolios: { id: string }[]; status: string };
 
       expect(done.status).toBe("done");
-      expect(done.portfolios.map((portfolio) => portfolio.id)).toContain("pf_8c1d2e");
+      expect(done.portfolios.map((portfolio) => portfolio.id)).toContain("pfAAAAAAAAAAAAAAAAAAAA");
 
       await api().put(`/connections/${connectionId}/portfolio`).send({ portfolioId: "pf_unknown" }).expect(422);
-      await api(stranger).put(`/connections/${connectionId}/portfolio`).send({ portfolioId: "pf_8c1d2e" }).expect(404);
-      await api().put(`/connections/${connectionId}/portfolio`).send({ portfolioId: "pf_8c1d2e" }).expect(200);
+      await api(stranger).put(`/connections/${connectionId}/portfolio`).send({ portfolioId: "pfAAAAAAAAAAAAAAAAAAAA" }).expect(404);
+      await api().put(`/connections/${connectionId}/portfolio`).send({ portfolioId: "pfAAAAAAAAAAAAAAAAAAAA" }).expect(200);
 
       const depot = await eventually(async () => {
         // The first read runs in the background, until it has written the depot account the answer is 404.
@@ -221,6 +221,27 @@ describe("Finanzen (e2e)", () => {
       expect(depot.holdings.length).toBeGreaterThan(0);
       await api().get(`/holdings/${depot.holdings[0]?.id}`).expect(200);
       await api(stranger).get(`/holdings/${depot.holdings[0]?.id}`).expect(404);
+    });
+
+    it("shows the history and the changes from Scalable's own numbers", async () => {
+      const depot = (await api().get("/depot?range=1M").expect(200)).body as {
+        chart: { deltaBp: number; deltaCents: number; points: unknown[]; source: string };
+        dayChange: { bp: number };
+        gain: { cents: number } | null;
+        holdings: { dayChangeBp: number | null }[];
+      };
+
+      expect(depot.chart).toMatchObject({ deltaBp: 569, deltaCents: 80200, source: "scalable" });
+      expect(depot.chart.points).toHaveLength(3);
+      expect(depot.dayChange.bp).toBe(569);
+      expect(depot.gain?.cents).toBeGreaterThan(0);
+      expect(depot.holdings.map((holding) => holding.dayChangeBp)).toContain(166);
+
+      const overview = (await api().get("/overview").expect(200)).body as { accounts: { dayChange: { bp: number } | null; kind: string }[]; ranges: Record<string, { deltaBp: number; points: unknown[] }> };
+
+      expect(overview.ranges["1M"]).toMatchObject({ deltaBp: 569 });
+      expect(overview.ranges["1M"].points.length).toBeGreaterThan(1);
+      expect(overview.accounts.find((account) => account.kind === "DEPOT")?.dayChange?.bp).toBe(569);
     });
 
     it("rejects an unknown depot range", async () => {

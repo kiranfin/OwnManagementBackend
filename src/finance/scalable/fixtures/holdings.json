@@ -1,12 +1,24 @@
 {
   "ok": true,
+  "command": "broker.holdings",
   "data": {
-    "items": [
-      { "isin": "IE00B4L5Y983", "name": "iShares Core MSCI World", "quantity": "112.5", "value": "9120.75", "cost_basis": "7800.00", "day_change_percent": "0.6" },
-      { "isin": "IE00BKM4GZ66", "name": "iShares Core MSCI EM IMI", "quantity": "60", "value": "1781.80", "cost_basis": null, "day_change_percent": null }
-    ],
-    "crypto_items": [
-      { "ticker": "BTC", "name": "Bitcoin", "quantity": "0.0123", "value": "4000.00", "isin": "GB00BJYS1G50" }
-    ]
+    "account_id": "acBBBBBBBBBBBBBBBBBBBB",
+    "portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA",
+    "resolution": { "account": "auto", "portfolio": "context" },
+    "result": {
+      "account_id": "acBBBBBBBBBBBBBBBBBBBB",
+      "count": 3,
+      "crypto_count": 1,
+      "crypto_items": [
+        { "etp_positions": [ { "isin": "CH0000000001", "name": "Example Coin ETP", "position": null } ], "kind": "crypto", "name": "Example Coin", "position": { "filled": 0, "pending": 0, "sellable": 0 }, "ticker": "EXC" }
+      ],
+      "items": [
+        { "blocked_quantity": 0, "fifo_price": 69.33, "isin": "IE0000000001", "kind": "security", "name": "Example World ETF", "pending_quantity": 0, "quantity": 112.5, "quote_currency": "EUR", "quote_is_outdated": false, "quote_mid_price": 81.07, "quote_timestamp_utc": "2026-12-19T10:00:00Z", "quote_venue": "XETR", "security_type": "ETF", "valuation": 9120.75, "valuation_currency": "EUR" },
+        { "blocked_quantity": 0, "isin": "IE0000000002", "kind": "security", "name": "Example Emerging ETF", "pending_quantity": 0, "quantity": 60, "quote_currency": "EUR", "quote_is_outdated": false, "quote_mid_price": 29.7, "quote_venue": "XETR", "security_type": "ETF", "valuation": 1781.8, "valuation_currency": "EUR" }
+      ],
+      "portfolio_id": "pfAAAAAAAAAAAAAAAAAAAA",
+      "requested_quote_source": "bid_ask",
+      "security_count": 2
+    }
   }
 }

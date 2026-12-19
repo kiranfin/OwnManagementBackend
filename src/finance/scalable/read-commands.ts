@@ -16,19 +16,22 @@ export const READ_COMMANDS = {
   holdings: { fixed: ["broker", "holdings", "--json"] },
   login: { fixed: ["login", "--local-read-only"] },
   portfolios: { fixed: ["broker", "portfolios", "--json"] },
+  quote: { fixed: ["broker", "quote", "--isin", "{isin}", "--json"] },
   savingsPlans: { fixed: ["broker", "savings-plans", "--json"] },
-  selectPortfolio: { fixed: ["broker", "context", "select", "--portfolio-id", "{portfolioId}"] },
+  selectPortfolio: { fixed: ["broker", "context", "select", "--portfolio-id", "{portfolioId}", "--json"] },
   transactions: { fixed: ["broker", "transactions", "--json"], optional: ["--cursor", "{cursor}"] },
   whoami: { fixed: ["whoami", "--json"] }
 } as const satisfies Record<string, Template>;
 
 export type ReadCommandName = keyof typeof READ_COMMANDS;
 
-export type ReadParams = { cursor?: string; portfolioId?: string; timeframe?: ChartTimeframe };
+export type ReadParams = { cursor?: string; isin?: string; portfolioId?: string; timeframe?: ChartTimeframe };
 
-// A value never starts with "-", so it can not be read as another flag.
+// A value never starts with "-", so it can not be read as another flag. The cursor of the CLI may hold a pipe and a space (one
+// argument of an argument list, there is no shell that could split it).
 const PARAM_PATTERNS: Record<string, RegExp> = {
-  cursor: /^[A-Za-z0-9_=+/.:][A-Za-z0-9_=+/.:-]{0,499}$/,
+  cursor: /^[A-Za-z0-9_=+/.:|][A-Za-z0-9_=+/.:| -]{0,499}$/,
+  isin: /^[A-Z]{2}[A-Z0-9]{9}[0-9]$/,
   portfolioId: /^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/,
   timeframe: new RegExp(`^(${CHART_TIMEFRAMES.join("|")})$`)
 };
