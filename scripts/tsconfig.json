@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "outDir": "../dist-scripts",
+    "types": ["node"]
+  },
+  "include": ["../src/finance/fints/readonly-fints.ts", "../src/finance/mask-iban.ts", "."]
+}

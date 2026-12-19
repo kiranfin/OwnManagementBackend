@@ -5,6 +5,7 @@ import { BirthdaysModule } from "./birthdays/birthdays.module";
 import { CanteenModule } from "./canteen/canteen.module";
 import { CategoriesModule } from "./categories/categories.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { FinanceModule } from "./finance/finance.module";
 import { HouseholdModule } from "./household/household.module";
 import { HouseholdsModule } from "./households/households.module";
 import { HealthController } from "./health/health.controller";
@@ -34,6 +35,7 @@ import { WeatherModule } from "./weather/weather.module";
     CanteenModule,
     CategoriesModule,
     DashboardModule,
+    FinanceModule,
     HouseholdModule,
     HouseholdsModule,
     NewsModule,

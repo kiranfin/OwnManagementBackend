@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "data": {
+    "items": [
+      { "isin": "IE00B4L5Y983", "name": "iShares Core MSCI World", "quantity": "112.5", "value": "9120.75", "cost_basis": "7800.00", "day_change_percent": "0.6" },
+      { "isin": "IE00BKM4GZ66", "name": "iShares Core MSCI EM IMI", "quantity": "60", "value": "1781.80", "cost_basis": null, "day_change_percent": null }
+    ],
+    "crypto_items": [
+      { "ticker": "BTC", "name": "Bitcoin", "quantity": "0.0123", "value": "4000.00", "isin": "GB00BJYS1G50" }
+    ]
+  }
+}

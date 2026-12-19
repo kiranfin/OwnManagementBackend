@@ -9,5 +9,8 @@ export const SHARED_PUSH_CHANNEL_ID = "shared-household";
 /** Android notification channel of the Uni module (new deadlines, sync problems), must match the app. */
 export const UNI_PUSH_CHANNEL_ID = "uni";
 
+/** Android notification channel of the finance module (reminders about connections), must match the app. */
+export const FINANCE_PUSH_CHANNEL_ID = "finance";
+
 /** Expo push tokens look like `ExponentPushToken[xxxx]`. */
 export const EXPO_PUSH_TOKEN_PATTERN = /^(Exponent|Expo)PushToken\[[^\]\s]+\]$/;

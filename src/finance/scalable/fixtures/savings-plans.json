@@ -1,0 +1,9 @@
+{
+  "ok": true,
+  "data": {
+    "items": [
+      { "isin": "IE00B4L5Y983", "name": "iShares Core MSCI World", "amount": "150.00", "interval": "monthly", "next_execution_date": "2027-01-15" },
+      { "isin": "IE00BKM4GZ66", "name": "iShares Core MSCI EM IMI", "amount": "50", "interval": "monthly", "next_execution_date": null }
+    ]
+  }
+}

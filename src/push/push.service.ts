@@ -1,14 +1,21 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { PrismaService } from "../prisma/prisma.service";
-import { EXPO_PUSH_URL, PUSH_BATCH_SIZE, SHARED_PUSH_CHANNEL_ID, UNI_PUSH_CHANNEL_ID } from "./push.constants";
+import { EXPO_PUSH_URL, FINANCE_PUSH_CHANNEL_ID, PUSH_BATCH_SIZE, SHARED_PUSH_CHANNEL_ID, UNI_PUSH_CHANNEL_ID } from "./push.constants";
 
 /** What the app needs to open the right screen when the message is tapped. */
-export type PushData = { id?: string; module: "household" | "shopping" | "uni" };
+export type PushData = { id?: string; module: "finance" | "household" | "shopping" | "uni" };
 
 export type PushPayload = { body: string; data: PushData; title: string };
 
 /** Each module has its own Android notification channel, so the user can mute them one by one. */
-const channelFor = (payload: PushPayload) => (payload.data.module === "uni" ? UNI_PUSH_CHANNEL_ID : SHARED_PUSH_CHANNEL_ID);
+const CHANNELS: Record<PushData["module"], string> = {
+  finance: FINANCE_PUSH_CHANNEL_ID,
+  household: SHARED_PUSH_CHANNEL_ID,
+  shopping: SHARED_PUSH_CHANNEL_ID,
+  uni: UNI_PUSH_CHANNEL_ID
+};
+
+const channelFor = (payload: PushPayload) => CHANNELS[payload.data.module];
 
 type Ticket = { details?: { error?: string }; status: "error" | "ok" };
 

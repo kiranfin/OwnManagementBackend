@@ -43,4 +43,15 @@ describe("validateEnv", () => {
     expect(validateEnv({ ...base, APP_TIME_ZONE: "UTC" }).APP_TIME_ZONE).toBe("UTC");
     expect(() => validateEnv({ ...base, APP_TIME_ZONE: "Mars/Base" })).toThrow("APP_TIME_ZONE");
   });
+
+  it("leaves the Finanzen settings optional and fills the Scalable defaults", () => {
+    expect(validateEnv(base)).toMatchObject({ FINANCE_ENCRYPTION_KEY: undefined, FINTS_PRODUCT_ID: undefined, SC_BINARY: "sc", SC_DATA_DIR: "/data/scalable" });
+  });
+
+  it("accepts a 32 byte FINANCE_ENCRYPTION_KEY and rejects any other length", () => {
+    const key = Buffer.alloc(32, 1).toString("base64");
+
+    expect(validateEnv({ ...base, FINANCE_ENCRYPTION_KEY: key }).FINANCE_ENCRYPTION_KEY).toBe(key);
+    expect(() => validateEnv({ ...base, FINANCE_ENCRYPTION_KEY: Buffer.alloc(16).toString("base64") })).toThrow("FINANCE_ENCRYPTION_KEY");
+  });
 });

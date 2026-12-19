@@ -12,6 +12,10 @@ if (!new URL(E2E_DATABASE_URL).pathname.includes("e2e")) {
 
 Object.assign(process.env, {
   DATABASE_URL: E2E_DATABASE_URL,
+  // Finanzen: a throwaway key and made up product data. The bank and the Scalable CLI are replaced in the test itself.
+  FINANCE_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+  FINTS_PRODUCT_ID: "E2E-PRODUCT",
+  FINTS_PRODUCT_VERSION: "1.0",
   JWT_ACCESS_SECRET: "e2e-access-secret",
   JWT_REFRESH_SECRET: "e2e-refresh-secret",
   NODE_ENV: "test",

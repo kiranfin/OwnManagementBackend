@@ -50,6 +50,7 @@ POST /api/auth/register
 POST /api/auth/login
 POST /api/auth/refresh
 POST /api/auth/logout
+POST /api/auth/verify-password
 GET /api/auth/me
 PATCH /api/auth/me
 POST /api/auth/me/avatar
@@ -60,6 +61,8 @@ GET /api/users/:id/avatar
 `PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees, and `pushSharedEnabled` (`true` by default) for push messages about the other member's changes. Both fields are optional, the response is the user with both.
 
 **Profile picture.** `POST /api/auth/me/avatar` takes a multipart upload (field `file`, JPEG, PNG or WebP, up to 2 MB; the app sends a 256 px square JPEG) and answers the user. `DELETE /api/auth/me/avatar` removes it and answers the user. The user, every `PersonRef` (todo, routine, market entries) and the household members carry `avatarUrl` (`/api/users/<id>/avatar?v=<ms>`, the query changes with every new picture so clients reload). `GET /api/users/:id/avatar` answers the bytes with `Cache-Control: private, max-age=86400` for the user and for members of the same household, 404 for everyone else and for users without a picture (the same answer, so it does not reveal who has one). The bytes live in `UserAvatar` (one row per user, deleted with the user); run `npm run prisma:deploy` for the migration `20261220090000_user_avatar`.
+
+`POST /api/auth/verify-password { "password" }` asks for the password of the signed in user once more and answers 204, or 401 for a wrong one (the app uses it for "PIN vergessen" of the Finanzen module). After 5 wrong tries within 10 minutes it answers 429 (in memory, per user).
 
 `/api/auth/logout` and `/api/auth/me` require an access token:
 
@@ -383,3 +386,35 @@ All routes need a login and only see the servers of the signed in user, together
 - **History:** one `ServerSample` row per server and minute (mean of that minute's reports, CPU and RAM in percent, network in bytes per second), kept 7 days. `metrics?range=` buckets them: `1h` raw minutes, `24h` 15 minutes, `7d` 2 hours. Month traffic counters restart when the month changes.
 - **Backend checks:** run by the agent on the server the backend belongs to, every 60 s, so `localhost` addresses and the "process missing" detection mean that machine (for `http`, `minecraft` and `tcp`). Results go to `ServiceCheck` (7 days) and `ServiceUptimeDay` (35 days, feeds the 30 day bars). A backend counts as offline after two failed checks in a row, or right away when its local port has no listening process. When the agent of its server was not seen for 3 minutes the status is `unknown` with reason `agent_offline`. `POST /services/test` and `/services/:id/check` wait up to 20 s for the agent and answer 504 "Der Agent auf <name> hat nicht geantwortet" otherwise.
 - **Discovery:** the agent scans its machine every 2 minutes: listening ports from `/proc/net/tcp`, mapped to their process through `/proc/<pid>/fd`, tried on `/api/health`, `/health`, `/healthz`, `/status`. The process name and folder are only visible for processes of the agent's Linux user. When a Docker socket is reachable (`DOCKER_HOST` in `agent.env`, or `/var/run/docker.sock`), running containers with published ports are added too, with the labels `ownmanagement.name` and `ownmanagement.health`. Use a read-only socket proxy instead of mounting the socket directly. A listening port that does not speak HTTP gets one Server List Ping and becomes a `minecraft` find when it answers. The database ports 5432, 3306, 6379, 27017 and 11211 become `tcp` finds (named Postgres, MySQL, Redis, MongoDB, Memcached) and are never probed with HTTP. Running containers whose ports are found anyway are left out, the others become `docker` finds (from the Docker API, else from Docker's files). Units are not listed (too noisy), the form takes a unit name. The backend hides what is monitored already (by port, or by container name) and what was dismissed (keys are `<serverId>:port:<n>` and `<serverId>:docker:<name>`).
+
+## Finanzen
+
+Read only. The module shows a Kreissparkasse current account (FinTS, `lib-fints`) and a Scalable Capital depot (the official `sc` CLI). It can look, it can never move money, trade or change a savings plan: no route, no service and no CLI command for it exists, `src/finance/read-only.spec.ts` and the command allowlist (`scalable/read-commands.ts`) guard this.
+
+```http
+GET    /api/finance/overview
+GET    /api/finance/accounts/:id
+GET    /api/finance/accounts/:id/transactions?cursor=&direction=newer|older&q=
+GET    /api/finance/transactions/:id
+GET    /api/finance/depot?range=1W|1M|6M|1J
+GET    /api/finance/holdings/:id
+GET    /api/finance/connections
+DELETE /api/finance/connections/:id
+POST   /api/finance/connections/:id/sync
+PUT    /api/finance/connections/:id/accounts   { visibleIds }
+PUT    /api/finance/connections/:id/portfolio  { portfolioId }
+POST   /api/finance/fints/connect              { blz, bankUrl, loginName, pin }
+GET    /api/finance/fints/pending/:id
+POST   /api/finance/scalable/login
+GET    /api/finance/scalable/login/:id
+```
+
+All routes need a login and only see the connections of the signed in user, someone else's id answers 404.
+
+- **Money** is whole cents (`...Cents`) and percent changes are basis points (`...Bp`), never floats.
+- **Bank dialogs.** `POST /fints/connect` and `POST /connections/:id/sync` answer `{ status: "done", result }`, `{ status: "failed", message }` or `{ status: "approval", challenge, pendingId }`. The last one means the bank waits for the approval in the banking app (pushTAN). The app asks `GET /fints/pending/:id` every 2 seconds until it is done. A waiting dialog lives 5 minutes in memory. Only decoupled TAN methods are used, a bank without one is refused.
+- **Sync.** A background scheduler (tick every 5 minutes) reads due connections: the bank every 6 hours, Scalable every 45 minutes (every read also resets the 24 hour idle timeout of the CLI session). A connection that waits for an approval or a new login is left alone. A manual `POST /connections/:id/sync` answers 429 within 5 minutes of the last read of a healthy connection. A bank that asks for the approval in the background only sends a push (channel `finance`), it never opens a dialog nobody watches. The first bank import reads 90 days, later ones 14 days, bookings are deduplicated by a hash.
+- **Scalable login.** `POST /scalable/login` starts `sc login` and answers `{ loginId, url, code, expiresAt }`. The person opens the address in their own browser and types the code, the backend never sees the Scalable password. `GET /scalable/login/:id` answers `waiting`, `expired`, `failed` or `done` with the depots to choose from, then `PUT /connections/:id/portfolio` picks one. The session lasts at most 7 days, a push reminds one day before. Every connection has its own CLI folder below `SC_DATA_DIR` (mode 0700).
+- **Secrets.** The bank login (name and PIN) is stored AES-256-GCM encrypted with `FINANCE_ENCRYPTION_KEY` and never returned or logged. IBANs are stored and returned masked (`DE89 **** 3000`). Deleting a connection removes accounts, bookings, the encrypted login and the CLI folder.
+- **Setup (`.env`).** `FINANCE_ENCRYPTION_KEY` (32 random bytes, base64: `openssl rand -base64 32`, only needed to connect), `FINTS_PRODUCT_ID` and `FINTS_PRODUCT_VERSION` (the FinTS product registration, apply for one at the Deutsche Kreditwirtschaft), `SC_BINARY` (default `sc`) and `SC_DATA_DIR` (default `/data/scalable`, a volume in `docker-compose.prod.yml`). The Docker image installs `sc` 1.4.0 (pinned, checked against the release checksums) and needs Debian trixie (glibc 2.38).
+- **First check against the real bank.** `npm run fints:probe` asks for BLZ, FinTS address, login and PIN in the terminal (the PIN is not shown, nothing is stored) and prints what the bank supports. Run it before connecting an account in the app.

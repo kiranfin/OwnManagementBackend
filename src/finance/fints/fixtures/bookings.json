@@ -1,0 +1,7 @@
+[
+  { "bookingDate": "2026-12-18", "valueDate": "2026-12-18", "amount": -23.84, "remoteName": "REWE Markt Vaihingen", "purpose": "Kartenzahlung  girocard\n18.12. 17:42 Terminal 4711", "bookingText": "Kartenzahlung" },
+  { "bookingDate": "2026-12-17", "valueDate": "2026-12-17", "amount": -3.2, "remoteName": "Baeckerei Mueller", "purpose": "Kartenzahlung", "bookingText": "Kartenzahlung" },
+  { "bookingDate": "2026-12-17", "valueDate": "2026-12-17", "amount": -3.2, "remoteName": "Baeckerei Mueller", "purpose": "Kartenzahlung", "bookingText": "Kartenzahlung" },
+  { "bookingDate": "2026-12-15", "valueDate": "2026-12-15", "amount": 1120, "remoteName": "Werkstudent GmbH", "purpose": "Gehalt Dezember", "bookingText": "Gutschrift" },
+  { "bookingDate": "2026-12-15", "valueDate": "2026-12-16", "amount": -150, "remoteName": null, "purpose": null, "bookingText": "Lastschrift" }
+]

@@ -1,11 +1,13 @@
-import { BadRequestException, Body, Controller, Delete, Get, Patch, Post, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Patch, Post, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { AuthService } from "./auth.service";
 import { AVATAR_MAX_BYTES, AvatarService } from "./avatar.service";
 import { LoginDto } from "./dto/login.dto";
+import { PasswordCheckService } from "./password-check.service";
 import { RefreshTokenDto } from "./dto/refresh-token.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
+import { VerifyPasswordDto } from "./dto/verify-password.dto";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { AuthenticatedUser } from "./types/authenticated-user.type";
@@ -14,7 +16,8 @@ import { AuthenticatedUser } from "./types/authenticated-user.type";
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
-    private readonly avatarService: AvatarService
+    private readonly avatarService: AvatarService,
+    private readonly passwordCheck: PasswordCheckService
   ) {}
 
   @Post("register")
@@ -30,6 +33,14 @@ export class AuthController {
   @Post("refresh")
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto.refreshToken);
+  }
+
+  /** Asks for the password once more, for example before a forgotten Finanzen PIN is reset. 204 when right. */
+  @UseGuards(JwtAuthGuard)
+  @HttpCode(204)
+  @Post("verify-password")
+  async verifyPassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: VerifyPasswordDto): Promise<void> {
+    await this.passwordCheck.verify(user.id, dto.password);
   }
 
   @UseGuards(JwtAuthGuard)

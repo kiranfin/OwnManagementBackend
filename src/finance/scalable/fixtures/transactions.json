@@ -1,0 +1,11 @@
+{
+  "ok": true,
+  "data": {
+    "items": [
+      { "id": "tx_1001", "date": "2026-12-15T08:00:00Z", "type": "savings_plan", "name": "iShares Core MSCI World", "isin": "IE00B4L5Y983", "amount": "-150.00", "status": "executed" },
+      { "id": "tx_1000", "date": "2026-12-01T08:00:00Z", "type": "deposit", "name": "Einzahlung", "amount": "500.00", "status": "executed" },
+      { "id": "tx_0999", "date": "2026-11-27T08:00:00Z", "type": "buy", "name": "Vanguard FTSE All-World", "amount": "-250.00", "status": "pending" }
+    ],
+    "cursor": "c_next_page"
+  }
+}

@@ -27,9 +27,14 @@ services:
       NODE_ENV: production
       PORT: 3000
       DATABASE_URL: postgresql://own_management:${POSTGRES_PASSWORD}@db:5432/own_management?schema=public
+      SC_DATA_DIR: /data/scalable
+    volumes:
+      - scalable:/data/scalable
     ports:
       - "127.0.0.1:${API_PORT:-4002}:3000"
 
 volumes:
   pgdata:
     name: own_management_prod_postgres_data
+  scalable:
+    name: own_management_prod_scalable_sessions

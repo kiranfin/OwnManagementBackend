@@ -50,6 +50,8 @@ model User {
   servers                  Server[]
   avatar                   UserAvatar?
   serverConnectCodes       ServerConnectCode[]
+  financeConnections       FinanceConnection[]
+  financeSnapshots         FinanceSnapshot[]
 }
 
 model Category {
@@ -1107,4 +1109,147 @@ model IliasLink {
 
   @@unique([userId, objectKey])
   @@index([courseId])
+}
+
+enum FinanceConnectionKind {
+  FINTS
+  SCALABLE
+}
+
+enum FinanceConnectionStatus {
+  OK
+  NEEDS_APPROVAL
+  EXPIRED
+  ERROR
+}
+
+enum FinanceAccountKind {
+  GIRO
+  SAVINGS
+  CARD
+  DEPOT
+  CASH
+}
+
+/// A read only link to a bank (FinTS) or a broker (Scalable CLI). The login lives encrypted in `secretCipher`, never in a response.
+model FinanceConnection {
+  id              String                  @id @default(cuid())
+  userId          String
+  kind            FinanceConnectionKind
+  status          FinanceConnectionStatus @default(OK)
+  lastAttemptAt   DateTime?
+  lastSuccessAt   DateTime?
+  lastError       String?
+  /// Start of the current run of failed syncs, cleared by the next success.
+  failingSince    DateTime?
+  /// Set once the "sync does not work" push went out for the current run.
+  failurePushedAt DateTime?
+  /// End of the Scalable session (7 days after the login) or of the FinTS consent.
+  expiresAt       DateTime?
+  /// Set once the "expires tomorrow" push went out for the current session.
+  reminderSentAt  DateTime?
+  /// AES-256-GCM of `{ loginName, pin }` for FinTS, null for Scalable (its session lives in the CLI folder).
+  secretCipher    String?
+  /// FinTS: bankingInformation, tanMethodId, bankUrl, blz. Scalable: portfolioId, loginAt.
+  state           Json                    @default("{}")
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accounts FinanceAccount[]
+
+  @@index([userId])
+}
+
+model FinanceAccount {
+  id           String             @id @default(cuid())
+  connectionId String
+  userId       String
+  kind         FinanceAccountKind
+  name         String
+  ibanMasked   String?
+  currency     String             @default("EUR")
+  balanceCents BigInt?
+  balanceAt    DateTime?
+  visible      Boolean            @default(true)
+  /// Stable id at the bank or broker (account number with sub account, or the Scalable portfolio id).
+  externalId   String
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  connection   FinanceConnection    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  transactions FinanceTransaction[]
+  holdings     FinanceHolding[]
+  savingsPlans FinanceSavingsPlan[]
+
+  @@unique([connectionId, externalId])
+  @@index([userId])
+}
+
+model FinanceTransaction {
+  id           String    @id @default(cuid())
+  accountId    String
+  bookingDate  DateTime
+  valueDate    DateTime?
+  amountCents  BigInt
+  counterparty String?
+  purpose      String?
+  kind         String?
+  pending      Boolean   @default(false)
+  /// sha256 of date, amount, counterparty and purpose, so a repeated import never doubles a booking.
+  hash         String
+  createdAt    DateTime  @default(now())
+
+  account FinanceAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, hash])
+  @@index([accountId, bookingDate(sort: Desc)])
+}
+
+model FinanceHolding {
+  id          String   @id @default(cuid())
+  accountId   String
+  isin        String
+  name        String
+  quantity    Decimal  @db.Decimal(24, 8)
+  /// Null means the broker did not say, which is not the same as zero.
+  valueCents  BigInt?
+  costCents   BigInt?
+  dayChangeBp Int?
+  updatedAt   DateTime @updatedAt
+
+  account FinanceAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, isin])
+}
+
+model FinanceSavingsPlan {
+  id          String    @id @default(cuid())
+  accountId   String
+  isin        String
+  name        String
+  amountCents BigInt
+  interval    String
+  nextDate    DateTime?
+
+  account FinanceAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([accountId, isin])
+}
+
+/// One row per user and day, written by every sync. It draws the 1W, 1M, 6M and 1J chart.
+model FinanceSnapshot {
+  id         String   @id @default(cuid())
+  userId     String
+  /// Calendar day "YYYY-MM-DD" in APP_TIME_ZONE.
+  day        String
+  totalCents BigInt
+  giroCents  BigInt
+  depotCents BigInt
+  cashCents  BigInt
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
 }
