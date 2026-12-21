@@ -42,6 +42,7 @@ model User {
   waterEntries             WaterEntry[]
   weightEntries            WeightEntry[]
   activityDays             ActivityDay[]
+  sleepNights              SleepNight[]
   uniFeeds                 UniFeed[]
   uniSettings              UniSettings?
   uniCourses               UniCourse[]
@@ -203,32 +204,37 @@ model HouseholdMember {
 
 /// Health module: body data, goals and water goal of one user.
 model NutritionProfile {
-  id              String        @id @default(cuid())
-  userId          String        @unique
+  id              String          @id @default(cuid())
+  userId          String          @unique
   heightCm        Int?
   birthYear       Int?
   sex             NutritionSex?
-  activity        ActivityLevel @default(MODERATE)
-  goal            GoalType      @default(KEEP)
+  activity        ActivityLevel   @default(MODERATE)
+  goal            GoalType        @default(KEEP)
   /// Kilograms per week for LOSE and GAIN.
-  weeklyRateKg    Float         @default(0.5)
+  weeklyRateKg    Float           @default(0.5)
   targetWeightKg  Float?
   /// Fixed daily kcal goal that wins over the computed one.
   kcalOverride    Int?
-  proteinPct      Int           @default(25)
-  carbsPct        Int           @default(45)
-  fatPct          Int           @default(30)
-  waterGoalMl     Int           @default(2500)
+  proteinPct      Int             @default(25)
+  carbsPct        Int             @default(45)
+  fatPct          Int             @default(30)
+  waterGoalMl     Int             @default(2500)
   /// The app adds 500 ml on hot days (it owns the weather).
-  hotDayBonus     Boolean       @default(true)
-  addActivityKcal Boolean       @default(true)
-  stepGoal        Int           @default(10000)
+  hotDayBonus     Boolean         @default(true)
+  addActivityKcal Boolean         @default(true)
+  stepGoal        Int             @default(10000)
   /// Null: derived from the height.
   stepLengthCm    Int?
   /// One notification a day when the steps reach the goal.
-  stepGoalNotify  Boolean       @default(true)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  stepGoalNotify  Boolean         @default(true)
+  /// Wanted sleep per night in minutes.
+  sleepGoalMin    Int             @default(480)
+  /// Minutes between putting the phone away and falling asleep, subtracted from a phone night.
+  sleepLatencyMin Int             @default(0)
+  sleepSource     SleepSourceMode @default(AUTO)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -388,6 +394,58 @@ model WeightEntry {
 }
 
 /// Steps and active kcal of one day, synced from Health Connect.
+/// Where the sleep of a night is read from.
+enum SleepSourceMode {
+  /// Health Connect when it has a session for the night, else the phone estimate.
+  AUTO
+  PHONE
+  WATCH
+}
+
+/// How a stored night came about.
+enum SleepSource {
+  PHONE
+  HEALTH_CONNECT
+  MANUAL
+}
+
+enum SleepConfidence {
+  OK
+  UNSURE
+}
+
+/// One night, saved under the day the user woke up. Only the summary is stored, never the raw usage events.
+model SleepNight {
+  id           String          @id @default(cuid())
+  userId       String
+  day          String
+  bedAt        DateTime
+  wakeAt       DateTime
+  asleepMin    Int
+  awakeMin     Int
+  /// List of { at: ISO time, min: minutes } for short phases awake inside the night.
+  awakenings   Json            @default("[]")
+  source       SleepSource
+  /// Watch nights only: list of { stage, startAt, endAt }.
+  stages       Json?
+  preSleepMin  Int?
+  /// Top apps in the last hour before the night: list of { label, min }.
+  preSleepApps Json?
+  firstApp     String?
+  confidence   SleepConfidence @default(OK)
+  /// The user threw this night away ("Diese Nacht ignorieren").
+  ignored      Boolean         @default(false)
+  /// The user set the times. A corrected night is never replaced by an estimate.
+  corrected    Boolean         @default(false)
+  clientId     String
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, day])
+}
+
 model ActivityDay {
   id         String   @id @default(cuid())
   userId     String
