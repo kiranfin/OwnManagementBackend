@@ -1,4 +1,5 @@
-import { UniAssignedBy, UniColor, UniEventKind } from "@prisma/client";
+import { UniAssignedBy, UniEventKind } from "@prisma/client";
+import { UniColor } from "./uni-color";
 import { CourseFlag } from "./uni-course-flags";
 import { WeeklySlot } from "./uni-slots";
 

@@ -1,4 +1,5 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { userColorPattern } from "../../common/user-color";
 import { MetricRange, SERVER_COLORS, ServerColor } from "../server.types";
 
 export class UpdateServerDto {
@@ -15,7 +16,7 @@ export class UpdateServerDto {
   short?: string;
 
   @IsOptional()
-  @IsIn(SERVER_COLORS)
+  @Matches(userColorPattern(SERVER_COLORS))
   color?: ServerColor;
 
   @IsOptional()

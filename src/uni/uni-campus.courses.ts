@@ -1,6 +1,6 @@
 import { colorForCourse, defaultAbbreviation } from "./uni-abbreviation";
 import { CampusEvent } from "./campus.mapper";
-import { UniColor } from "@prisma/client";
+import { UniColor } from "./uni-color";
 import { CourseAliases } from "./uni-course-merge";
 
 export type CourseRef = CourseAliases & { campusId: string | null; id: string; normTitle: string };

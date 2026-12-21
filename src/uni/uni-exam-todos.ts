@@ -4,7 +4,7 @@ import { reminderData } from "./uni-deadlines.sync";
 /** Todos made from an exam carry `exam:<uid of the date>` as their `externalKey`. */
 export const EXAM_KEY_PREFIX = "exam:";
 
-const TITLE_PREFIX = "Prüfung: ";
+const TITLE_SUFFIX = " Prüfung";
 const LOCATION_PREFIX = "Ort: ";
 /** Same as the column default of `UniSettings.reminder`, for a user who never opened the settings. */
 const DEFAULT_REMINDER: UniReminder = "EVENING_BEFORE";
@@ -37,7 +37,7 @@ const sameTime = (stored: Date | null, next: Date) => stored?.getTime() === next
 
 function updateFor(stored: StoredExamTodo, exam: ExamDate, input: PlanInput): Prisma.TodoUncheckedUpdateInput {
   const data: Prisma.TodoUncheckedUpdateInput = {};
-  const title = `${TITLE_PREFIX}${exam.title}`;
+  const title = `${exam.title}${TITLE_SUFFIX}`;
   const note = locationNote(exam.location);
 
   // A title or time the user changed by hand stays, only the course still follows the exam.
@@ -79,7 +79,7 @@ export function planExamTodos(input: PlanInput): ExamTodoPlan {
         externalKey: keyOf(exam),
         priorityLane: "UNI_WORK",
         startAt: exam.startAt,
-        title: `${TITLE_PREFIX}${exam.title}`,
+        title: `${exam.title}${TITLE_SUFFIX}`,
         uniCourseId: exam.courseId,
         userId: input.userId,
         ...reminderData(input.reminder, exam.startAt, input.now)

@@ -7,6 +7,7 @@ import { CreateUniExamDto } from "./dto/create-uni-exam.dto";
 import { MergeUniCourseDto } from "./dto/merge-uni-course.dto";
 import { UpdateUniCourseDto } from "./dto/update-uni-course.dto";
 import { MANUAL_UID_PREFIX } from "./uni.constants";
+import { UniColor } from "./uni-color";
 import { colorForCourse, defaultAbbreviation } from "./uni-abbreviation";
 import { courseFlags } from "./uni-course-flags";
 import { EXAM_KEY_PREFIX, syncExamTodos } from "./uni-exam-todos";
@@ -158,7 +159,7 @@ export class UniCoursesService {
       return {
         abbreviation: course.abbreviation,
         archived: course.archivedAt !== null,
-        color: course.color,
+        color: course.color as UniColor,
         deadlineCount: ownTodos.length,
         exam: nextExam && { endAt: nextExam.endAt, id: nextExam.id, location: nextExam.location, startAt: nextExam.startAt },
         flags: courseFlags({

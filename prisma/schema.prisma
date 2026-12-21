@@ -1031,16 +1031,6 @@ enum UniEventKind {
   OTHER
 }
 
-enum UniColor {
-  BLUE
-  PLUM
-  AMBER
-  TEAL
-  RED
-  STONE
-  GREEN
-}
-
 enum UniReminder {
   EVENING_BEFORE
   DAY_BEFORE
@@ -1105,7 +1095,8 @@ model UniCourse {
   /// Comparable titles of merged courses, for exams and ILIAS courses that name them.
   mergedNormTitles String[]  @default([])
   abbreviation     String
-  color            UniColor
+  /// A named color (`UNI_COLORS`) or `#RRGGBB`.
+  color            String
   /// The user said this course has no submissions, so the app stops warning about missing deadlines.
   noDeadlines      Boolean   @default(false)
   archivedAt       DateTime?

@@ -1,7 +1,9 @@
+import { HexColor } from "../common/user-color";
 export type MetricRange = "1h" | "24h" | "7d";
 
 export const SERVER_COLORS = ["blue", "teal", "plum", "amber", "green", "red", "stone"] as const;
-export type ServerColor = (typeof SERVER_COLORS)[number];
+/** A named color or one picked on the color wheel. */
+export type ServerColor = (typeof SERVER_COLORS)[number] | HexColor;
 
 export type ServiceExpect = "2xx" | "200" | "json";
 export type ServiceSource = "manual" | "discovered";
