@@ -98,6 +98,15 @@ export class SleepNightDto {
   @MaxLength(MAX_LABEL_LENGTH)
   firstApp?: string;
 
+  /** The estimate of the phone for the same night, sent along with a watch night or a correction. */
+  @IsOptional()
+  @IsISO8601()
+  phoneBedAt?: string;
+
+  @IsOptional()
+  @IsISO8601()
+  phoneWakeAt?: string;
+
   @IsEnum(SleepConfidence)
   confidence!: SleepConfidence;
 

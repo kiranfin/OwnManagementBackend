@@ -48,6 +48,21 @@ describe("SleepService", () => {
     expect(prisma.sleepNight.upsert.mock.calls[0][0].create).toMatchObject({ day: "2026-12-21", userId: "u1" });
   });
 
+  it("stores the phone estimate next to a watch night and answers it as ISO times", async () => {
+    const { prisma, service } = setup();
+
+    const night = await service.put("u1", "2026-12-21", dto({ phoneBedAt: "2026-12-20T23:10:00.000Z", phoneWakeAt: "2026-12-21T06:05:00.000Z", source: "HEALTH_CONNECT" }));
+
+    expect(prisma.sleepNight.upsert.mock.calls[0][0].update).toMatchObject({ phoneBedAt: new Date("2026-12-20T23:10:00.000Z"), phoneWakeAt: new Date("2026-12-21T06:05:00.000Z") });
+    expect(night).toMatchObject({ phoneBedAt: "2026-12-20T23:10:00.000Z", phoneWakeAt: "2026-12-21T06:05:00.000Z" });
+  });
+
+  it("answers null phone times for a night without an estimate", async () => {
+    const { service } = setup();
+
+    expect((await service.list("u1", { from: "2026-12-01", to: "2026-12-31" }))[0]).toMatchObject({ phoneBedAt: null, phoneWakeAt: null });
+  });
+
   it("keeps a corrected night when a phone estimate arrives", async () => {
     const { prisma, service } = setup(stored({ corrected: true, source: "MANUAL" }));
 
