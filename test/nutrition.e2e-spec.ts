@@ -182,7 +182,8 @@ describe("Nutrition (e2e)", () => {
     await api().get("/api/nutrition/sleep?from=2025-01-01&to=2026-12-31").set(bearer(sleeper)).expect(400);
     await api().delete("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).expect(200);
     const gone = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(sleeper)).expect(200);
-    expect(gone.body).toEqual([]);
+    expect(gone.body).toHaveLength(1);
+    expect(gone.body[0]).toMatchObject({ day: "2026-12-22", source: "HEALTH_CONNECT" });
   });
 
   it("finds basic foods first and merges Open Food Facts hits", async () => {
