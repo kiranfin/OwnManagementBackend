@@ -14,6 +14,10 @@ describe("editsImportedDeadline", () => {
     expect(editsImportedDeadline(imported, { endAt: "2026-12-20T22:59:00.000Z", startAt: "2026-12-20T22:59:00Z", title: "Blatt 4" })).toBe(false);
   });
 
+  it("counts an exam todo like an imported deadline", () => {
+    expect(editsImportedDeadline({ ...imported, externalKey: "exam:campus-1" }, { title: "Mein Titel" })).toBe(true);
+  });
+
   it("is false for other fields and for todos that do not come from ILIAS", () => {
     expect(editsImportedDeadline(imported, {})).toBe(false);
     expect(editsImportedDeadline({ ...imported, externalKey: null }, { title: "Anders" })).toBe(false);

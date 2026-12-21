@@ -16,7 +16,7 @@ const CAMPUS_URL = "https://campus.uni-stuttgart.de/cusonline/ical?token=abc123"
 const ILIAS_URL = "https://ilias3.uni-stuttgart.de/calendar.php?token=abc123";
 
 type Todo = { endAt: string; externalKey: string | null; id: string; priorityLane: string; reminderAt: string | null; status: string; title: string; uniCourseId: string | null };
-type Course = { abbreviation: string; archived: boolean; exam: { startAt: string } | null; id: string; slots: unknown[]; title: string };
+type Course = { abbreviation: string; archived: boolean; deadlineCount: number; exam: { startAt: string } | null; id: string; slots: unknown[]; title: string };
 type Link = { assignedBy: string | null; courseId: string | null; label: string; objectKey: string; suggestion: string | null };
 
 describe("Uni (e2e)", () => {
@@ -29,6 +29,7 @@ describe("Uni (e2e)", () => {
   const courses = async (user: TestUser) => (await request(server()).get("/api/uni/courses").set(bearer(user)).expect(200)).body as Course[];
   const links = async (user: TestUser) => (await request(server()).get("/api/uni/ilias-links").set(bearer(user)).expect(200)).body as Link[];
   const uniTodos = async (user: TestUser) => (await todos(user)).filter((todo) => todo.externalKey?.startsWith("ilias:"));
+  const examTodoEnding = async (endAt: string) => (await todos(owner)).find((todo) => todo.externalKey?.startsWith("exam:") && todo.endAt === endAt);
 
   beforeAll(async () => {
     jest.useFakeTimers({ doNotFake: [...REAL_TIMERS], now: NOW });
@@ -217,9 +218,11 @@ describe("Uni (e2e)", () => {
     const after = (await courses(owner)).find((item) => item.id === withExam?.id);
     expect(after?.exam).toMatchObject({ id: exam.id, location: "Audimax", startAt });
     expect((await todos(owner)).find((todo) => todo.id === deadline.id)?.title).toBe("Mein Blatt");
+    expect(await examTodoEnding("2027-03-10T10:00:00.000Z")).toMatchObject({ priorityLane: "UNI_WORK", uniCourseId: withExam?.id });
 
     await request(server()).patch(`/api/uni/events/${exam.id}`).set(bearer(owner)).send({ dismissed: true }).expect(200);
     expect((await courses(owner)).find((item) => item.id === withExam?.id)?.exam).toBeNull();
+    expect(await examTodoEnding("2027-03-10T10:00:00.000Z")).toBeUndefined();
   });
 
   it("adds a course by hand and deletes it again", async () => {
@@ -261,6 +264,7 @@ describe("Uni (e2e)", () => {
 
     expect(course).toBeDefined();
 
+    const submissionsBefore = course?.deadlineCount;
     const exam = { endAt: "2027-03-15T10:00:00.000Z", location: " Audimax ", startAt: "2027-03-15T08:00:00.000Z" };
     await request(server()).post(`/api/uni/courses/${course?.id}/exams`).set(bearer(owner)).send({ ...exam, endAt: exam.startAt }).expect(400);
     await request(server()).post(`/api/uni/courses/${course?.id}/exams`).set(bearer(stranger)).send(exam).expect(404);
@@ -272,6 +276,12 @@ describe("Uni (e2e)", () => {
     await app.get(UniSyncService).syncUser(owner.id, "CAMPUS");
 
     expect((await courses(owner)).find((item) => item.id === course?.id)?.exam).toMatchObject({ location: "Audimax", startAt: exam.startAt });
+
+    // The exam is a todo in the calendar at once, it is no submission, and a second sync does not double it.
+    const examTodo = await examTodoEnding(exam.endAt);
+    expect(examTodo).toMatchObject({ priorityLane: "UNI_WORK", title: `Prüfung: ${course?.title}`, uniCourseId: course?.id });
+    expect((await todos(owner)).filter((todo) => todo.externalKey === examTodo?.externalKey).length).toBe(1);
+    expect((await courses(owner)).find((item) => item.id === course?.id)).toMatchObject({ deadlineCount: submissionsBefore });
   });
 
   it("removes a feed and keeps its todos", async () => {
