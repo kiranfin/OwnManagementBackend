@@ -15,7 +15,7 @@ const stored = (overrides: Partial<StoredExamTodo> = {}): StoredExamTodo => ({
   sourceEditedAt: null,
   startAt: START,
   status: "OPEN",
-  title: "Prüfung: Analysis",
+  title: "Analysis Prüfung",
   uniCourseId: "course-1",
   ...overrides
 });
@@ -34,7 +34,7 @@ describe("planExamTodos", () => {
       priorityLane: "UNI_WORK",
       reminderEnabled: true,
       startAt: START,
-      title: "Prüfung: Analysis",
+      title: "Analysis Prüfung",
       uniCourseId: "course-1",
       userId: "user-1"
     });

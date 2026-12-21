@@ -279,7 +279,7 @@ describe("Uni (e2e)", () => {
 
     // The exam is a todo in the calendar at once, it is no submission, and a second sync does not double it.
     const examTodo = await examTodoEnding(exam.endAt);
-    expect(examTodo).toMatchObject({ priorityLane: "UNI_WORK", title: `Prüfung: ${course?.title}`, uniCourseId: course?.id });
+    expect(examTodo).toMatchObject({ priorityLane: "UNI_WORK", title: `${course?.title} Prüfung`, uniCourseId: course?.id });
     expect((await todos(owner)).filter((todo) => todo.externalKey === examTodo?.externalKey).length).toBe(1);
     expect((await courses(owner)).find((item) => item.id === course?.id)).toMatchObject({ deadlineCount: submissionsBefore });
   });
