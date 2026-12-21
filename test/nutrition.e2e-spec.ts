@@ -164,7 +164,7 @@ describe("Nutrition (e2e)", () => {
     const night = { asleepMin: 420, awakenings: [], awakeMin: 10, bedAt: "2026-12-20T22:30:00.000Z", clientId: "c1", confidence: "OK", source: "PHONE", wakeAt: "2026-12-21T06:00:00.000Z" };
 
     await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send(night).expect(200);
-    const fixed = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, bedAt: "2026-12-20T23:15:00.000Z", clientId: "c2", corrected: true, source: "MANUAL" }).expect(200);
+    const fixed = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, asleepMin: 395, bedAt: "2026-12-20T23:15:00.000Z", clientId: "c2", corrected: true, source: "MANUAL" }).expect(200);
     expect(fixed.body).toMatchObject({ bedAt: "2026-12-20T23:15:00.000Z", corrected: true, source: "MANUAL" });
 
     const estimate = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, clientId: "c3" }).expect(200);
