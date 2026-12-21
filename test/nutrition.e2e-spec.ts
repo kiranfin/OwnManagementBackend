@@ -167,11 +167,14 @@ describe("Nutrition (e2e)", () => {
     const fixed = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, asleepMin: 395, bedAt: "2026-12-20T23:15:00.000Z", clientId: "c2", corrected: true, source: "MANUAL" }).expect(200);
     expect(fixed.body).toMatchObject({ bedAt: "2026-12-20T23:15:00.000Z", corrected: true, source: "MANUAL" });
 
+    const withEstimate = await api().put("/api/nutrition/sleep/2026-12-22").set(bearer(sleeper)).send({ ...night, clientId: "w1", phoneBedAt: "2026-12-21T22:50:00.000Z", phoneWakeAt: "2026-12-22T06:10:00.000Z", source: "HEALTH_CONNECT", wakeAt: "2026-12-22T06:00:00.000Z", bedAt: "2026-12-21T22:30:00.000Z" }).expect(200);
+    expect(withEstimate.body).toMatchObject({ phoneBedAt: "2026-12-21T22:50:00.000Z", phoneWakeAt: "2026-12-22T06:10:00.000Z", source: "HEALTH_CONNECT" });
+
     const estimate = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, clientId: "c3" }).expect(200);
     expect(estimate.body).toMatchObject({ bedAt: "2026-12-20T23:15:00.000Z", source: "MANUAL" });
 
     const range = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(sleeper)).expect(200);
-    expect(range.body).toHaveLength(1);
+    expect(range.body).toHaveLength(2);
     const others = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(stranger)).expect(200);
     expect(others.body).toEqual([]);
 
@@ -179,7 +182,8 @@ describe("Nutrition (e2e)", () => {
     await api().get("/api/nutrition/sleep?from=2025-01-01&to=2026-12-31").set(bearer(sleeper)).expect(400);
     await api().delete("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).expect(200);
     const gone = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(sleeper)).expect(200);
-    expect(gone.body).toEqual([]);
+    expect(gone.body).toHaveLength(1);
+    expect(gone.body[0]).toMatchObject({ day: "2026-12-22", source: "HEALTH_CONNECT" });
   });
 
   it("finds basic foods first and merges Open Food Facts hits", async () => {

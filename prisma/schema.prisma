@@ -432,6 +432,9 @@ model SleepNight {
   /// Top apps in the last hour before the night: list of { label, min }.
   preSleepApps Json?
   firstApp     String?
+  /// What the phone alone worked out, kept next to a watch night or a correction so the app can compare both.
+  phoneBedAt   DateTime?
+  phoneWakeAt  DateTime?
   confidence   SleepConfidence @default(OK)
   /// The user threw this night away ("Diese Nacht ignorieren").
   ignored      Boolean         @default(false)

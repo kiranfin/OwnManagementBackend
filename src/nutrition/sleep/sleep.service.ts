@@ -24,6 +24,8 @@ export type SleepNightView = {
   day: string;
   firstApp: string | null;
   ignored: boolean;
+  phoneBedAt: string | null;
+  phoneWakeAt: string | null;
   preSleepApps: unknown;
   preSleepMin: number | null;
   source: SleepNight["source"];
@@ -42,6 +44,8 @@ export function toSleepView(night: SleepNight): SleepNightView {
     day: night.day,
     firstApp: night.firstApp,
     ignored: night.ignored,
+    phoneBedAt: night.phoneBedAt?.toISOString() ?? null,
+    phoneWakeAt: night.phoneWakeAt?.toISOString() ?? null,
     preSleepApps: night.preSleepApps,
     preSleepMin: night.preSleepMin,
     source: night.source,
@@ -85,6 +89,8 @@ export class SleepService {
       corrected: incoming.corrected,
       firstApp: dto.firstApp ?? null,
       ignored: incoming.ignored,
+      phoneBedAt: dto.phoneBedAt ? new Date(dto.phoneBedAt) : null,
+      phoneWakeAt: dto.phoneWakeAt ? new Date(dto.phoneWakeAt) : null,
       preSleepApps: jsonOrNull(dto.preSleepApps),
       preSleepMin: dto.preSleepMin ?? null,
       source: dto.source,
