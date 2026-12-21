@@ -1,4 +1,4 @@
-import { ActivityLevel, GoalType, NutritionSex } from "@prisma/client";
+import { ActivityLevel, GoalType, NutritionSex, SleepSourceMode } from "@prisma/client";
 import { IsBoolean, IsEnum, IsInt, IsNumber, IsOptional, Max, Min } from "class-validator";
 
 const MAX_KCAL_OVERRIDE = 10000;
@@ -94,4 +94,20 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsBoolean()
   stepGoalNotify?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(240)
+  @Max(720)
+  sleepGoalMin?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  sleepLatencyMin?: number;
+
+  @IsOptional()
+  @IsEnum(SleepSourceMode)
+  sleepSource?: SleepSourceMode;
 }

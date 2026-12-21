@@ -11,13 +11,15 @@ import { DiaryService } from "./diary.service";
 import { FoodsController } from "./foods.controller";
 import { FoodsService } from "./foods.service";
 import { OffClient } from "./off.client";
+import { SleepController } from "./sleep/sleep.controller";
+import { SleepService } from "./sleep/sleep.service";
 import { StatsService } from "./stats.service";
 import { WaterService } from "./water.service";
 
-/** Health module (calories, water, weight, goals). Named nutrition because `/api/health` is the health check. */
+/** Health module (calories, water, weight, goals, steps, sleep). Named nutrition because `/api/health` is the health check. */
 @Module({
   imports: [AuthModule],
-  controllers: [BodyController, CombosController, DiaryController, FoodsController],
-  providers: [BasicFoodsSeed, BodyService, CombosService, CustomFoodsService, DiaryService, FoodsService, OffClient, StatsService, WaterService]
+  controllers: [BodyController, CombosController, DiaryController, FoodsController, SleepController],
+  providers: [BasicFoodsSeed, BodyService, CombosService, CustomFoodsService, DiaryService, FoodsService, OffClient, SleepService, StatsService, WaterService]
 })
 export class NutritionModule {}

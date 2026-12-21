@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { ActivityLevel, GoalType, NutritionSex, Prisma } from "@prisma/client";
+import { ActivityLevel, GoalType, NutritionSex, Prisma, SleepSourceMode } from "@prisma/client";
 import { PrismaService } from "../prisma/prisma.service";
 import { ActivityDto, ActivityRangeQueryDto, RangeQueryDto } from "./dto/body.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
@@ -20,6 +20,9 @@ const NULLABLE_FIELDS = new Set(["heightCm", "birthYear", "sex", "targetWeightKg
 export type ProfileValues = GoalInput & {
   addActivityKcal: boolean;
   hotDayBonus: boolean;
+  sleepGoalMin: number;
+  sleepLatencyMin: number;
+  sleepSource: SleepSourceMode;
   stepGoalNotify: boolean;
   targetWeightKg: number | null;
 };
@@ -36,6 +39,9 @@ const DEFAULT_PROFILE: ProfileValues = {
   kcalOverride: null,
   proteinPct: 25,
   sex: null as NutritionSex | null,
+  sleepGoalMin: 480,
+  sleepLatencyMin: 0,
+  sleepSource: SleepSourceMode.AUTO,
   stepGoal: 10000,
   stepGoalNotify: true,
   stepLengthCm: null,

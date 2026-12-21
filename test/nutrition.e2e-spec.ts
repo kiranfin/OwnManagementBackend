@@ -159,6 +159,29 @@ describe("Nutrition (e2e)", () => {
     await api().get("/api/nutrition/activity?from=2026-12-01").set(bearer(walker)).expect(400);
   });
 
+  it("keeps sleep nights per user and never lets an estimate replace a correction", async () => {
+    const sleeper = await registerUser(app, "Schlaf");
+    const night = { asleepMin: 420, awakenings: [], awakeMin: 10, bedAt: "2026-12-20T22:30:00.000Z", clientId: "c1", confidence: "OK", source: "PHONE", wakeAt: "2026-12-21T06:00:00.000Z" };
+
+    await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send(night).expect(200);
+    const fixed = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, asleepMin: 395, bedAt: "2026-12-20T23:15:00.000Z", clientId: "c2", corrected: true, source: "MANUAL" }).expect(200);
+    expect(fixed.body).toMatchObject({ bedAt: "2026-12-20T23:15:00.000Z", corrected: true, source: "MANUAL" });
+
+    const estimate = await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, clientId: "c3" }).expect(200);
+    expect(estimate.body).toMatchObject({ bedAt: "2026-12-20T23:15:00.000Z", source: "MANUAL" });
+
+    const range = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(sleeper)).expect(200);
+    expect(range.body).toHaveLength(1);
+    const others = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(stranger)).expect(200);
+    expect(others.body).toEqual([]);
+
+    await api().put("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).send({ ...night, wakeAt: "2026-12-20T20:00:00.000Z" }).expect(400);
+    await api().get("/api/nutrition/sleep?from=2025-01-01&to=2026-12-31").set(bearer(sleeper)).expect(400);
+    await api().delete("/api/nutrition/sleep/2026-12-21").set(bearer(sleeper)).expect(200);
+    const gone = await api().get("/api/nutrition/sleep?from=2026-12-01&to=2026-12-31").set(bearer(sleeper)).expect(200);
+    expect(gone.body).toEqual([]);
+  });
+
   it("finds basic foods first and merges Open Food Facts hits", async () => {
     const result = await api().get("/api/nutrition/foods/search?q=apfel").set(bearer(owner)).expect(200);
 
