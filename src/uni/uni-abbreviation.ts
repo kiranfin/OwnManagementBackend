@@ -1,4 +1,4 @@
-import { UniColor } from "@prisma/client";
+import { UniColor } from "./uni-color";
 
 const STOP_WORDS = new Set(["und", "in", "der", "die", "das", "für", "of", "and"]);
 const NOTES = /\([^)]*\)|\[[^\]]*\]/g;

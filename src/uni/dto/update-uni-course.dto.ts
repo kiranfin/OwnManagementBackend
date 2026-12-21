@@ -1,6 +1,6 @@
-import { UniColor } from "@prisma/client";
+import { UNI_COLOR_PATTERN, UniColor } from "../uni-color";
 import { Transform } from "class-transformer";
-import { IsBoolean, IsEnum, IsOptional, IsString, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsOptional, IsString, Matches, MaxLength, MinLength } from "class-validator";
 
 export const MAX_ABBREVIATION_LENGTH = 4;
 export const MAX_COURSE_TITLE_LENGTH = 120;
@@ -21,7 +21,7 @@ export class UpdateUniCourseDto {
   abbreviation?: string;
 
   @IsOptional()
-  @IsEnum(UniColor)
+  @Matches(UNI_COLOR_PATTERN)
   color?: UniColor;
 
   @IsOptional()

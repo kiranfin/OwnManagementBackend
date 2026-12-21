@@ -1,4 +1,5 @@
-import { UniColor, UniEventKind, UniFeedSource } from "@prisma/client";
+import { UniEventKind, UniFeedSource } from "@prisma/client";
+import { UniColor } from "./uni-color";
 import { CourseRef } from "./uni-course-refs";
 
 export type EventRecord = {
