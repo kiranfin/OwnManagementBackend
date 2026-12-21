@@ -8,6 +8,7 @@ import { parseIcs } from "./ics.parser";
 import { FAILURE_PUSH_AFTER_MS } from "./uni.constants";
 import { syncCampusEvents } from "./uni-campus.sync";
 import { UniFeedClient, UniFeedError } from "./uni-feed.client";
+import { syncExamTodos } from "./uni-exam-todos";
 import { NewDeadline, syncIliasEntries } from "./uni-ilias.sync";
 import { newDeadlinesPush, syncProblemPush } from "./uni-push";
 import { UniSettingsService } from "./uni-settings.service";
@@ -110,13 +111,18 @@ export class UniSyncService {
 
     const newDeadlines = await this.prisma.$transaction(
       async (tx: Prisma.TransactionClient) => {
+        let created: NewDeadline[] = [];
+
         if (feed.source === "CAMPUS") {
           await syncCampusEvents(tx, feed.userId, events.map(mapCampusEvent), now);
-          return [];
+        } else {
+          const entries = events.flatMap((event) => classifyIliasEvent(event) ?? []);
+          created = await syncIliasEntries(tx, { autoAssign, entries, now, reminder, userId: feed.userId });
         }
 
-        const entries = events.flatMap((event) => classifyIliasEvent(event) ?? []);
-        return syncIliasEntries(tx, { autoAssign, entries, now, reminder, userId: feed.userId });
+        // Exams come from C@MPUS, or from an ILIAS session the user promoted, so either feed can change them.
+        await syncExamTodos(tx, feed.userId, now);
+        return created;
       },
       { timeout: TRANSACTION_TIMEOUT_MS }
     );

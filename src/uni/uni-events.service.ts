@@ -4,6 +4,7 @@ import { EventsQueryDto } from "./dto/events-query.dto";
 import { UpdateUniEventDto } from "./dto/update-uni-event.dto";
 import { MAX_EVENT_RANGE_DAYS } from "./uni.constants";
 import { loadCourseRefs } from "./uni-course-refs";
+import { syncExamTodos } from "./uni-exam-todos";
 import { EventView, eventRecordSelect, toEventView, topicKey } from "./uni-event.view";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -69,6 +70,8 @@ export class UniEventsService {
 
     const result = await this.prisma.uniEvent.updateMany({ data: { ...flags, ...edits, ...(Object.keys(edits).length > 0 ? { edited: true } : {}) }, where: { id, userId } });
     if (result.count === 0) throw new NotFoundException("Termin nicht gefunden");
+    // A promoted, moved or hidden exam changes its todo.
+    await syncExamTodos(this.prisma, userId);
 
     const event = await this.prisma.uniEvent.findFirstOrThrow({ select: eventRecordSelect, where: { id, userId } });
     return toEventView(event, await loadCourseRefs(this.prisma, userId), new Map());

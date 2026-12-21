@@ -4,6 +4,7 @@ import { addDays, fromWallTime, toWallTime } from "../common/zoned-time";
 import { PrismaService } from "../prisma/prisma.service";
 import { TODAY_DEADLINE_DAYS, UNI_TIME_ZONE, UPCOMING_EXAM_DAYS, LOOKBACK_DAYS } from "./uni.constants";
 import { CourseRef, loadCourseRefs } from "./uni-course-refs";
+import { EXAM_KEY_PREFIX } from "./uni-exam-todos";
 import { EventView, eventRecordSelect, toEventView, topicKey } from "./uni-event.view";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -40,7 +41,7 @@ export class UniTodayService {
       this.prisma.uniEvent.findMany({ orderBy: { startAt: "asc" }, select: eventRecordSelect, take: 20, where: { ...exams, endAt: { gte: now } } }),
       this.prisma.todo.findMany({
         orderBy: { endAt: "asc" },
-        select: { endAt: true, id: true, sourceMissingAt: true, title: true, uniCourseId: true },
+        select: { endAt: true, externalKey: true, id: true, sourceMissingAt: true, title: true, uniCourseId: true },
         where: { endAt: { gte: dayStart, lt: new Date(dayStart.getTime() + (TODAY_DEADLINE_DAYS + 1) * DAY_MS) }, status: "OPEN", uniCourseId: { not: null }, userId }
       }),
       this.prisma.iliasLink.count({
@@ -58,7 +59,8 @@ export class UniTodayService {
     const lastSuccess = feeds.flatMap((feed) => feed.lastSuccessAt ?? []).sort((a, b) => b.getTime() - a.getTime())[0] ?? null;
 
     return {
-      deadlines: todos.map((todo) => {
+      // Exams have their own entries (`nextExam`, `upcomingExams`), their todos are no deadlines.
+      deadlines: todos.filter((todo) => !todo.externalKey?.startsWith(EXAM_KEY_PREFIX)).map((todo) => {
         const course = courses.get(todo.uniCourseId as string);
 
         return {

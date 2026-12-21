@@ -9,6 +9,7 @@ import { UpdateUniCourseDto } from "./dto/update-uni-course.dto";
 import { MANUAL_UID_PREFIX } from "./uni.constants";
 import { colorForCourse, defaultAbbreviation } from "./uni-abbreviation";
 import { courseFlags } from "./uni-course-flags";
+import { EXAM_KEY_PREFIX, syncExamTodos } from "./uni-exam-todos";
 import { mergeAliases } from "./uni-course-merge";
 import { weeklySlots } from "./uni-slots";
 import { normalizeTitle } from "./uni-title";
@@ -60,6 +61,7 @@ export class UniCoursesService {
     await this.prisma.uniEvent.create({
       data: { courseId: id, edited: true, endAt, kind: "EXAM", location: dto.location ?? null, source: "CAMPUS", startAt, title: course.title, uid: `${MANUAL_UID_PREFIX}${randomUUID()}`, userId }
     });
+    await syncExamTodos(this.prisma, userId);
 
     const [updated] = await this.build(userId, id);
     return updated;
@@ -83,6 +85,8 @@ export class UniCoursesService {
       this.prisma.todo.updateMany({ data: { uniCourseId: null }, where: { uniCourseId: id, userId } }),
       fromCampus ? this.prisma.uniCourse.update({ data: { archivedAt: new Date() }, where: { id } }) : this.prisma.uniCourse.delete({ where: { id } })
     ]);
+    // Its exams are gone, so their open todos go too.
+    await syncExamTodos(this.prisma, userId);
 
     return { success: true };
   }
@@ -140,11 +144,13 @@ export class UniCoursesService {
         where: { status: { not: "ARCHIVED" }, uniCourseId: onlyId ?? { not: null }, userId }
       })
     ]);
+    // An exam todo belongs to its course but is no submission, so it is not counted.
+    const submissions = todos.filter((todo) => !todo.externalKey?.startsWith(EXAM_KEY_PREFIX));
 
     return courses.map((course) => {
       const own = events.filter((event) => event.courseId === course.id);
       const ownLinks = links.filter((link) => link.courseId === course.id);
-      const ownTodos = todos.filter((todo) => todo.uniCourseId === course.id);
+      const ownTodos = submissions.filter((todo) => todo.uniCourseId === course.id);
       const kinds = PLAIN_KINDS.filter((kind) => own.some((event) => event.kind === kind));
       const exams = own.filter((event) => event.kind === "EXAM").sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
       const nextExam = exams.find((event) => event.endAt >= now) ?? exams[exams.length - 1] ?? null;

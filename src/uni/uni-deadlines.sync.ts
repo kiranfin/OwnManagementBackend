@@ -44,7 +44,7 @@ export function iliasLink(objectKey: string): string {
 }
 
 /** A reminder in the past is dropped: the app then notifies at the due time instead of never. */
-function reminderData(reminder: UniReminder, dueAt: Date, now: Date) {
+export function reminderData(reminder: UniReminder, dueAt: Date, now: Date) {
   const { reminderAt, reminderEnabled } = reminderFor(reminder, dueAt);
   return { reminderAt: reminderAt && reminderAt > now ? reminderAt : null, reminderEnabled };
 }
