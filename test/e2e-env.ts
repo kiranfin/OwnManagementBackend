@@ -10,10 +10,14 @@ if (!new URL(E2E_DATABASE_URL).pathname.includes("e2e")) {
   throw new Error("E2E_DATABASE_URL must name a database containing 'e2e', so test data never ends up in a real database");
 }
 
+/** The fake KiranfinStudy server of the lectures test listens here. */
+export const E2E_STUDY_PORT = 4791;
+
 Object.assign(process.env, {
   DATABASE_URL: E2E_DATABASE_URL,
   JWT_ACCESS_SECRET: "e2e-access-secret",
   JWT_REFRESH_SECRET: "e2e-refresh-secret",
   NODE_ENV: "test",
-  PUBLIC_BASE_URL: "https://om.e2e.test"
+  PUBLIC_BASE_URL: "https://om.e2e.test",
+  STUDY_ALLOWED_HOSTS: `127.0.0.1:${E2E_STUDY_PORT}`
 });

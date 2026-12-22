@@ -130,6 +130,27 @@ Timetable, exams and submission deadlines from the personal iCal feeds of C@MPUS
 - `GET /api/uni/today` for Heute: `{ todayEvents, nextEvent, deadlines, nextExam, upcomingExams, openAssignments, status }`.
 - `POST /api/todos` accepts `uniCourseId` (must be a course of the user) for a submission added by hand. Todo answers carry `uniCourseId` and `sourceMissingAt`.
 
+## Lectures
+
+The module "Vorlesungen" shows which lectures of the own KiranfinStudy server are still unread, on the lecture dates of
+the Uni module. All routes need the access token. Every route except the dates answers with the whole view
+(`connection`, `courses`, `subjects` with `slots` and `undated` lectures). The read key is never returned.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/lectures` | The stored view, never waits for Study |
+| `POST /api/lectures/sync` | Reads Study (at most every 15 s), then the view. A failure is in `connection.lastError` |
+| `PUT /api/lectures/connection` | `{ url, key }`, saved only when Study could be read |
+| `DELETE /api/lectures/connection` | Removes the connection, the subjects and the lectures |
+| `PATCH /api/lectures/subjects/:id` | `{ courseId?, mode? }`, `courseId: null` means no course, `mode` is `DATES` or `UNDATED` |
+| `GET /api/lectures/subjects/:id/dates` | Lecture dates of the course in this semester |
+| `PATCH /api/lectures/items/:id/pin` | `{ uid, carries? }` moves a lecture to another date, `uid: null` removes the pin |
+
+Setup: list the host of the Study server in `STUDY_ALLOWED_HOSTS` (empty means nobody can connect) and set
+`READ_API_KEY` on the Study server (backend 0.4.0 or newer). The lecture dates come from the C@MPUS events of kind
+lecture, so a course C@MPUS lists as a seminar has none. A slot with `endAt: null` is a day from Study without a
+C@MPUS date.
+
 ## Dashboard
 
 ```http

@@ -51,6 +51,8 @@ model User {
   servers                  Server[]
   avatar                   UserAvatar?
   serverConnectCodes       ServerConnectCode[]
+  studyConnection          StudyConnection?
+  studySubjects            StudySubject[]
 }
 
 model Category {
@@ -1105,6 +1107,7 @@ model UniCourse {
   events     UniEvent[]
   iliasLinks IliasLink[]
   todos      Todo[]
+  studySubjects StudySubject[]
 
   @@unique([userId, campusId])
   @@index([userId])
@@ -1159,4 +1162,83 @@ model IliasLink {
 
   @@unique([userId, objectKey])
   @@index([courseId])
+}
+
+/// How the lectures of a KiranfinStudy subject are listed: by the C@MPUS dates of its course, or without weeks.
+enum StudyMode {
+  DATES
+  UNDATED
+}
+
+/// Who decided which course a KiranfinStudy subject belongs to.
+enum StudyLinkedBy {
+  AUTO
+  USER
+}
+
+/// The reading access to the KiranfinStudy server of a user (module "Vorlesungen").
+model StudyConnection {
+  userId        String    @id
+  baseUrl       String
+  /// Sent to the Study server only, never returned or logged. It can read lecture titles and reading progress.
+  readKey       String
+  lastAttemptAt DateTime?
+  lastSuccessAt DateTime?
+  /// Code of `study-error.ts`, cleared by the next success.
+  lastError     String?
+  /// When the newest reading progress reached Study, null while no phone has reported one.
+  progressAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model StudySubject {
+  id            String         @id @default(cuid())
+  userId        String
+  /// Id of the subject in KiranfinStudy.
+  remoteId      String
+  title         String
+  /// Title in the comparable form of `normalizeTitle`, used to find the Uni course.
+  normTitle     String
+  /// Exam day from Study as `YYYY-MM-DD`.
+  examDate      String?
+  position      Int
+  courseId      String?
+  /// null until the subject has a course with lecture dates.
+  mode          StudyMode?
+  modeSetByUser Boolean        @default(false)
+  /// `USER` without a course means the subject belongs to no course.
+  linkedBy      StudyLinkedBy?
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course   UniCourse?     @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  lectures StudyLecture[]
+
+  @@unique([userId, remoteId])
+  @@index([courseId])
+}
+
+model StudyLecture {
+  id             String    @id @default(cuid())
+  subjectId      String
+  /// Id of the lecture in KiranfinStudy, the app opens it with this.
+  remoteId       String
+  number         Int
+  title          String
+  /// Day of the lecture as `YYYY-MM-DD`, when Study knows it.
+  date           String?
+  /// null while the lecture has no summary, then it cannot be read.
+  readingMinutes Int?
+  position       Float
+  readAt         DateTime?
+  /// `uid` of the C@MPUS date the user moved this lecture to.
+  pinUid         String?
+  /// The following lectures move with the pin.
+  pinCarries     Boolean   @default(false)
+
+  subject StudySubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, remoteId])
 }

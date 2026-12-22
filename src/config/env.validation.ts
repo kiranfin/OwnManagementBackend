@@ -16,6 +16,8 @@ export type AppEnv = {
   PUBLIC_BASE_URL?: string;
   /** Time zone for calendar steps of repeating todos and routines (IANA name). Default Europe/Berlin. */
   APP_TIME_ZONE: string;
+  /** Hosts a user may connect as their KiranfinStudy server, comma separated. Empty means nobody can. */
+  STUDY_ALLOWED_HOSTS: string;
 };
 
 export function validateEnv(config: EnvInput): AppEnv {
@@ -63,6 +65,7 @@ export function validateEnv(config: EnvInput): AppEnv {
     JWT_REFRESH_SECRET: config.JWT_REFRESH_SECRET,
     NODE_ENV: nodeEnv as AppEnv["NODE_ENV"],
     PORT: port,
-    PUBLIC_BASE_URL: publicBaseUrl
+    PUBLIC_BASE_URL: publicBaseUrl,
+    STUDY_ALLOWED_HOSTS: config.STUDY_ALLOWED_HOSTS?.trim() ?? ""
   };
 }
