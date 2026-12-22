@@ -84,6 +84,8 @@ export class UniCoursesService {
       this.prisma.iliasLink.updateMany({ data: { assignedBy: null, courseId: null }, where: { courseId: id, userId } }),
       this.prisma.iliasLink.updateMany({ data: { suggestedCourseId: null, suggestion: null }, where: { suggestedCourseId: id, userId } }),
       this.prisma.todo.updateMany({ data: { uniCourseId: null }, where: { uniCourseId: id, userId } }),
+      // The course is often only archived, so the lecture subjects have to let go of it here. They are matched anew.
+      this.prisma.studySubject.updateMany({ data: { courseId: null, linkedBy: null }, where: { courseId: id, userId } }),
       fromCampus ? this.prisma.uniCourse.update({ data: { archivedAt: new Date() }, where: { id } }) : this.prisma.uniCourse.delete({ where: { id } })
     ]);
     // Its exams are gone, so their open todos go too.
@@ -122,6 +124,7 @@ export class UniCoursesService {
       this.prisma.iliasLink.updateMany({ data: { courseId: target.id }, where: { courseId: source.id, userId } }),
       this.prisma.iliasLink.updateMany({ data: { suggestedCourseId: target.id }, where: { suggestedCourseId: source.id, userId } }),
       this.prisma.todo.updateMany({ data: { uniCourseId: target.id }, where: { uniCourseId: source.id, userId } }),
+      this.prisma.studySubject.updateMany({ data: { courseId: target.id }, where: { courseId: source.id, userId } }),
       this.prisma.uniCourse.update({ data: mergeAliases(target, source), where: { id: target.id } }),
       this.prisma.uniCourse.delete({ where: { id: source.id } })
     ]);
