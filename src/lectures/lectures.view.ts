@@ -5,6 +5,10 @@ import { StudyErrorCode } from "./study-error";
 import { defaultMode } from "./study-link";
 
 export type LectureView = {
+  /** Whether the following lectures move along with the pin, false without a pin. */
+  carries: boolean;
+  /** The day comes from Study, a pin would have no effect. */
+  dated: boolean;
   id: string;
   number: number;
   pinned: boolean;
@@ -23,6 +27,8 @@ export type SubjectView = {
   id: string;
   mode: StudyMode;
   needsLink: boolean;
+  /** Id of the subject in Study, to open it there. */
+  remoteId: string;
   slots: Array<{ endAt: Date | null; key: string; lecture: LectureView | null; startAt: Date }>;
   title: string;
   undated: LectureView[];
@@ -50,6 +56,8 @@ type SubjectInput = {
 export const courseChip = ({ abbreviation, color, id, title }: UniCourse): CourseChip => ({ abbreviation, color, id, title });
 
 const lectureView = (lecture: StudyLecture, pinned: boolean): LectureView => ({
+  carries: pinned && lecture.pinCarries,
+  dated: lecture.date !== null,
   id: lecture.id,
   number: lecture.number,
   pinned,
@@ -85,6 +93,7 @@ export function subjectView({ course, dates, examStart, subject }: SubjectInput,
     id: subject.id,
     mode,
     needsLink: !course && subject.linkedBy !== "USER",
+    remoteId: subject.remoteId,
     slots: slots.map(slotView),
     title: subject.title,
     undated: undated.map((lecture) => lectureView(lecture, false))

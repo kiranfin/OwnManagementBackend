@@ -150,7 +150,9 @@ describe("Lectures (e2e)", () => {
     later();
     const state = await sync(owner);
     expect(days(kta(state))).toEqual(["11-30:1", "12-21:2", "01-11:3"]);
-    expect(kta(state).slots[1].lecture?.pinned).toBe(true);
+    expect(kta(state).slots[1].lecture).toMatchObject({ carries: true, pinned: true });
+    expect(kta(state).slots[0].lecture).toMatchObject({ carries: false, pinned: false });
+    expect(kta(state).remoteId).toBe(subjects[0].id);
     expect(state.subjects[1].course?.id).toBe(linuxCourse);
 
     const reset = await request(server()).patch(`/api/lectures/items/${lectureId}/pin`).set(bearer(owner)).send({ uid: null }).expect(200);
