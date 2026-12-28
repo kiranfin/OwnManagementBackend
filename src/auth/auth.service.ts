@@ -3,12 +3,14 @@ import { ConfigService } from "@nestjs/config";
 import { JwtService, JwtSignOptions } from "@nestjs/jwt";
 import { Prisma } from "@prisma/client";
 import { compare, hash } from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { avatarUrlOf } from "../common/person";
 import { PrismaService } from "../prisma/prisma.service";
 import { LoginDto } from "./dto/login.dto";
 import { RegisterDto } from "./dto/register.dto";
 import { UpdateProfileDto } from "./dto/update-profile.dto";
-import { hashRefreshToken, matchesRefreshToken } from "./refresh-token-hash";
+import { matchesRefreshToken } from "./refresh-token-hash";
+import { IssuedRefreshToken, SessionService } from "./session.service";
 import { AuthenticatedUser } from "./types/authenticated-user.type";
 import { JwtPayload } from "./types/jwt-payload.type";
 
@@ -24,7 +26,8 @@ export class AuthService {
   constructor(
     private readonly configService: ConfigService,
     private readonly jwtService: JwtService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly sessions: SessionService
   ) {}
 
   async register(dto: RegisterDto) {
@@ -46,7 +49,7 @@ export class AuthService {
       select: this.userSelect()
     });
 
-    return this.createAuthResponse(this.toAuthUser(user));
+    return this.startSession(this.toAuthUser(user));
   }
 
   async login(dto: LoginDto) {
@@ -65,7 +68,9 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password");
     }
 
-    return this.createAuthResponse({
+    await this.sessions.removeExpired(user.id);
+
+    return this.startSession({
       avatarUrl: avatarUrlOf(user.id, user.avatar),
       displayName: user.displayName,
       email: user.email,
@@ -75,34 +80,40 @@ export class AuthService {
 
   async refresh(refreshToken: string) {
     const payload = await this.verifyRefreshToken(refreshToken);
-    const user = await this.prisma.user.findUnique({
+    const stored = await this.prisma.user.findUnique({
       include: { avatar: { select: { updatedAt: true } } },
       where: { id: payload.sub }
     });
 
-    if (!user?.refreshTokenHash) {
+    if (!stored) {
       throw new UnauthorizedException("Invalid refresh token");
     }
 
-    const tokenMatches = await matchesRefreshToken(refreshToken, user.refreshTokenHash);
+    const user: AuthUser = {
+      avatarUrl: avatarUrlOf(stored.id, stored.avatar),
+      displayName: stored.displayName,
+      email: stored.email,
+      id: stored.id
+    };
 
-    if (!tokenMatches) {
-      throw new UnauthorizedException("Invalid refresh token");
+    if (!payload.sid) {
+      return this.moveToSession(user, refreshToken, stored.refreshTokenHash);
     }
 
-    return this.createAuthResponse({
-      avatarUrl: avatarUrlOf(user.id, user.avatar),
-      displayName: user.displayName,
-      email: user.email,
-      id: user.id
-    });
+    const { issued, tokens } = await this.signTokens(user, payload.sid);
+    await this.sessions.rotate(user.id, payload.sid, refreshToken, issued);
+
+    return { ...tokens, user };
   }
 
-  async logout(userId: string) {
-    await this.prisma.user.update({
-      data: { refreshTokenHash: null },
-      where: { id: userId }
-    });
+  /** Signs out the calling device only. */
+  async logout({ id, sessionId }: AuthenticatedUser) {
+    if (sessionId) {
+      await this.sessions.end(id, sessionId);
+    } else {
+      // An access token from before sessions: its refresh token is still the one stored on the user.
+      await this.forgetLegacyToken(id);
+    }
 
     return { success: true };
   }
@@ -143,46 +154,57 @@ export class AuthService {
 
     return {
       email: payload.email,
-      id: payload.sub
+      id: payload.sub,
+      sessionId: payload.sid
     };
   }
 
-  private async createAuthResponse(user: AuthUser) {
+  /**
+   * A refresh token from before sessions is checked against the value on the user once and becomes a session, so the
+   * update signs nobody out.
+   */
+  private async moveToSession(user: AuthUser, refreshToken: string, legacyHash: string | null) {
+    if (!legacyHash || !(await matchesRefreshToken(refreshToken, legacyHash))) {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
+
+    // The session comes first: when storing it fails, the old token must still work.
+    const response = await this.startSession(user);
+    await this.forgetLegacyToken(user.id);
+
+    return response;
+  }
+
+  private async forgetLegacyToken(userId: string) {
+    await this.prisma.user.update({ data: { refreshTokenHash: null }, where: { id: userId } });
+  }
+
+  private async startSession(user: AuthUser) {
+    const sessionId = randomUUID();
+    const { issued, tokens } = await this.signTokens(user, sessionId);
+    await this.sessions.start(user.id, sessionId, issued);
+
+    return { ...tokens, user };
+  }
+
+  private async signTokens(user: AuthUser, sessionId: string) {
+    const payload = { email: user.email, sid: sessionId, sub: user.id } satisfies JwtPayload;
     const [accessToken, refreshToken] = await Promise.all([
-      this.signAccessToken(user),
-      this.signRefreshToken(user)
-    ]);
-
-    await this.prisma.user.update({
-      data: { refreshTokenHash: hashRefreshToken(refreshToken) },
-      where: { id: user.id }
-    });
-
-    return {
-      accessToken,
-      refreshToken,
-      user
-    };
-  }
-
-  private signAccessToken(user: AuthUser) {
-    return this.jwtService.signAsync(
-      { email: user.email, sub: user.id } satisfies JwtPayload,
-      {
+      this.jwtService.signAsync(payload, {
         expiresIn: this.configService.getOrThrow<JwtSignOptions["expiresIn"]>("JWT_ACCESS_EXPIRES_IN"),
         secret: this.configService.getOrThrow<string>("JWT_ACCESS_SECRET")
-      }
-    );
-  }
-
-  private signRefreshToken(user: AuthUser) {
-    return this.jwtService.signAsync(
-      { email: user.email, sub: user.id } satisfies JwtPayload,
-      {
+      }),
+      this.jwtService.signAsync(payload, {
         expiresIn: this.configService.getOrThrow<JwtSignOptions["expiresIn"]>("JWT_REFRESH_EXPIRES_IN"),
+        // Without it two tokens of the same second would be equal and the used one would stay valid.
+        jwtid: randomUUID(),
         secret: this.configService.getOrThrow<string>("JWT_REFRESH_SECRET")
-      }
-    );
+      })
+    ]);
+    const { exp } = this.jwtService.decode<{ exp: number }>(refreshToken);
+    const issued: IssuedRefreshToken = { expiresAt: new Date(exp * 1000), token: refreshToken };
+
+    return { issued, tokens: { accessToken, refreshToken } };
   }
 
   private async verifyRefreshToken(token: string) {

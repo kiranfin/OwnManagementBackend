@@ -54,6 +54,23 @@ model User {
   serverConnectCodes       ServerConnectCode[]
   studyConnection          StudyConnection?
   studySubjects            StudySubject[]
+  sessions                 UserSession[]
+}
+
+/// One signed in device. The refresh token is only stored as its hash and is replaced with every refresh.
+/// `User.refreshTokenHash` is the single token of the time before sessions, it moves over on its next refresh.
+model UserSession {
+  /// Set by the code, because the tokens of the session carry it (`sid`).
+  id         String   @id
+  userId     String
+  tokenHash  String
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime @default(now())
+  expiresAt  DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Category {
