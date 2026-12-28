@@ -110,4 +110,16 @@ export class UpdateProfileDto {
   @IsOptional()
   @IsEnum(SleepSourceMode)
   sleepSource?: SleepSourceMode;
+
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(300)
+  brushGoalSec?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  brushPerDay?: number;
 }

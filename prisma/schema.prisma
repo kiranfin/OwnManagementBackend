@@ -43,6 +43,7 @@ model User {
   weightEntries            WeightEntry[]
   activityDays             ActivityDay[]
   sleepNights              SleepNight[]
+  brushingSessions         BrushingSession[]
   uniFeeds                 UniFeed[]
   uniSettings              UniSettings?
   uniCourses               UniCourse[]
@@ -235,6 +236,10 @@ model NutritionProfile {
   /// Minutes between putting the phone away and falling asleep, subtracted from a phone night.
   sleepLatencyMin Int             @default(0)
   sleepSource     SleepSourceMode @default(AUTO)
+  /// Wanted seconds per brushing.
+  brushGoalSec    Int             @default(120)
+  /// Wanted brushings per day.
+  brushPerDay     Int             @default(2)
   createdAt       DateTime        @default(now())
   updatedAt       DateTime        @updatedAt
 
@@ -1241,4 +1246,38 @@ model StudyLecture {
   subject StudySubject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
   @@unique([subjectId, remoteId])
+}
+
+enum BrushingSource {
+  BRUSH
+  MANUAL
+}
+
+/// One brushing, read from the toothbrush or typed in. Deleting keeps the row (deletedAt), so the brush cannot bring it back.
+model BrushingSession {
+  id              String         @id @default(cuid())
+  userId          String
+  clientId        String
+  /// Day the brushing counts for, worked out on the phone (before 05:00 counts for the day before).
+  day             String
+  startedAt       DateTime
+  durationSec     Int
+  source          BrushingSource
+  /// Seconds with too much and too little pressure, only from the brush.
+  highPressureSec Int?
+  lowPressureSec  Int?
+  /// Pressure in millinewton.
+  avgPressureMn   Int?
+  maxPressureMn   Int?
+  /// Mode code of the brush, the app names it.
+  mode            Int?
+  batteryEnd      Int?
+  deletedAt       DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientId])
+  @@index([userId, day])
 }
