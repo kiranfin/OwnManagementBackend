@@ -298,7 +298,7 @@ Manual checks against a local backend with two accounts: create invite, preview,
 
 ## Nutrition
 
-The Health module (calories, water, weight, goals). The folder and routes are called `nutrition` because `/api/health` is the health check. Health data is private and never shared with the household.
+The Health module (calories, water, weight, goals, steps, sleep, toothbrushing). The folder and routes are called `nutrition` because `/api/health` is the health check. Health data is private and never shared with the household.
 
 ```http
 GET    /api/nutrition/day/:day
@@ -335,17 +335,21 @@ PUT    /api/nutrition/activity/:day
 GET    /api/nutrition/sleep?from=&to=
 PUT    /api/nutrition/sleep/:day
 DELETE /api/nutrition/sleep/:day
+GET    /api/nutrition/brushing?from=&to=
+POST   /api/nutrition/brushing
+DELETE /api/nutrition/brushing/:id
 GET    /api/nutrition/stats?from=&to=
 ```
 
 - **Days** are `YYYY-MM-DD` strings in the phone's local time. The server never works out the day itself (it runs in UTC).
 - **Foods** live in one table: about 150 basic foods (`basic-foods.json`, USDA FoodData Central, upserted at startup), Open Food Facts products (stored when they are logged, favorited, used in a combo or looked up by barcode) and own foods. Diary entries store a snapshot of the values, so history never changes when a food does.
-- **Idempotency:** every create (entry, canteen entry, water, combo log) carries a `clientId` from the app. A replayed offline operation returns the stored entry instead of creating a second one.
+- **Idempotency:** every create (entry, canteen entry, water, combo log, brushing) carries a `clientId` from the app. A replayed offline operation returns the stored entry instead of creating a second one.
 - `GET /day/:day` returns goal, activity, meals with entries, water and totals in one call (diary, Heute widget and homescreen widgets).
 - **Search** returns own and basic foods first, then Open Food Facts (`{ items, hasMore, offError }`). An Open Food Facts product that is not stored has `id: null` and an `offCode`; use `offCode` (or `off:<code>` for favorites) to log it.
 - **Goals** (`goals.ts`): Mifflin-St Jeor BMR times the activity factor (1.2, 1.5, 1.7, 1.9), minus or plus the weekly rate times 7700 / 7 for LOSE and GAIN, at least 1200 kcal, rounded to 10. `kcalOverride` wins. Without body data the goal is 2000 kcal and `computed.missing` lists what is missing. The day budget adds the active kcal when `addActivityKcal` is set. The hot day water bonus is added by the app (it owns the location).
 - **Steps**: the profile keeps `stepGoal` (default 10000), `stepLengthCm` (null: 41.5 % of the height, else 72 cm) and `stepGoalNotify`. The day sends `goal.steps`, `goal.stepLengthCm` and `goal.stepGoalNotify`. `GET /activity` lists `{ day, steps, activeKcal }` of a range (both bounds required, at most 400 days), oldest first; days without data are left out.
 - **Sleep**: one `SleepNight` per wake day (`day`), `GET /sleep` lists `{ day, bedAt, wakeAt, asleepMin, awakeMin, awakenings, source, stages, preSleepMin, preSleepApps, firstApp, phoneBedAt, phoneWakeAt, confidence, ignored, corrected }` of a range (both bounds required, at most 400 days, oldest first). The app works the night out from phone usage (`source` `PHONE`), takes a Health Connect session when a watch wrote one (`HEALTH_CONNECT`) or stores the user's own times (`MANUAL`). `PUT /sleep/:day` is an upsert that answers the stored night; it keeps the stored one when the user corrected or ignored it (`corrected`, an ignored night counts as corrected), when a phone estimate arrives for a Health Connect night, and on a replay of the same `clientId` (`sleep/sleep-merge.ts`). `phoneBedAt` and `phoneWakeAt` hold what the phone worked out alone, sent along with a watch night or a correction, so the app can compare both (null without). `DELETE` removes the night, so the next sync may detect it again. Only summaries are stored, never the raw usage events. The profile has `sleepGoalMin` (default 480), `sleepLatencyMin` (default 0, subtracted from a phone night by the app) and `sleepSource` (`AUTO`, `PHONE`, `WATCH`).
+- **Brushing**: one `BrushingSession` per brushing, `day` comes from the app (before 05:00 counts for the day before). `GET /brushing` lists `{ id, clientId, day, startedAt, durationSec, source, highPressureSec, lowPressureSec, avgPressureMn, maxPressureMn, mode, batteryEnd }` of a range (both bounds required, at most 400 days, oldest first), without deleted ones. `source` is `BRUSH` (read from the toothbrush by the app) or `MANUAL` (pressure values null). `POST /brushing` answers `{ session, replacedId }`: a known `clientId` only takes over a longer duration with its pressure values (the brush can report a session again after it went on), and `session` is null when the user deleted it before. A new session of the brush deletes the closest typed entry that starts within 15 minutes of it and names it in `replacedId` (`brushing/brushing-merge.ts`). `DELETE /brushing/:id` only sets `deletedAt`, so the brush cannot bring the session back. The profile has `brushGoalSec` (default 120) and `brushPerDay` (default 2).
 - **Stats** return per day `{ kcal, goal, waterMl, protein, carbs, fat, inGoal }`, averages and the streak counted back from `to`. A day is in goal between 90 % and 105 % of its budget.
 - **Open Food Facts:** search runs on `search.openfoodfacts.org` (the cgi search needs an account), products on `world.openfoodfacts.org`. Searches are cached for 24 hours, products for 7 days, at most 8 searches and 90 product reads per minute, 9 second timeout. Data is ODbL: the app shows "Daten von Open Food Facts".
 
