@@ -186,6 +186,35 @@ describe("Nutrition (e2e)", () => {
     expect(gone.body[0]).toMatchObject({ day: "2026-12-22", source: "HEALTH_CONNECT" });
   });
 
+  it("keeps brushings per user, replaces a typed entry and never brings a deleted one back", async () => {
+    const brusher = await registerUser(app, "Zaehne");
+    const add = (body: object) => api().post("/api/nutrition/brushing").set(bearer(brusher)).send(body).expect(201);
+    const range = () => api().get("/api/nutrition/brushing?from=2026-12-01&to=2026-12-31").set(bearer(brusher)).expect(200);
+    const manual = { clientId: "m1", day: "2026-12-28", durationSec: 120, source: "MANUAL", startedAt: "2026-12-28T06:05:00.000Z" };
+    const brushed = { avgPressureMn: 1900, batteryEnd: 64, clientId: "b1", day: "2026-12-28", durationSec: 90, highPressureSec: 0, lowPressureSec: 6, maxPressureMn: 3400, mode: 0, source: "BRUSH", startedAt: "2026-12-28T06:00:00.000Z" };
+
+    const typed = await add(manual);
+    const first = await add(brushed);
+    expect(first.body).toMatchObject({ replacedId: typed.body.session.id, session: { durationSec: 90, mode: 0 } });
+    expect((await range()).body).toHaveLength(1);
+
+    const longer = await add({ ...brushed, durationSec: 121 });
+    expect(longer.body.session).toMatchObject({ durationSec: 121, id: first.body.session.id });
+
+    await api().delete(`/api/nutrition/brushing/${first.body.session.id}`).set(bearer(stranger)).expect(404);
+    await api().delete(`/api/nutrition/brushing/${first.body.session.id}`).set(bearer(brusher)).expect(200);
+    const replay = await add({ ...brushed, durationSec: 130 });
+    expect(replay.body.session).toBeNull();
+    expect((await range()).body).toEqual([]);
+
+    const others = await api().get("/api/nutrition/brushing?from=2026-12-01&to=2026-12-31").set(bearer(stranger)).expect(200);
+    expect(others.body).toEqual([]);
+    await api().put("/api/nutrition/profile").set(bearer(brusher)).send({ brushGoalSec: 150, brushPerDay: 3 }).expect(200);
+    const profile = await api().get("/api/nutrition/profile").set(bearer(brusher)).expect(200);
+    expect(profile.body.profile).toMatchObject({ brushGoalSec: 150, brushPerDay: 3 });
+    await api().post("/api/nutrition/brushing").set(bearer(brusher)).send({ ...manual, durationSec: 0 }).expect(400);
+  });
+
   it("finds basic foods first and merges Open Food Facts hits", async () => {
     const result = await api().get("/api/nutrition/foods/search?q=apfel").set(bearer(owner)).expect(200);
 

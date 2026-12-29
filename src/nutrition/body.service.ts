@@ -19,6 +19,8 @@ const NULLABLE_FIELDS = new Set(["heightCm", "birthYear", "sex", "targetWeightKg
 
 export type ProfileValues = GoalInput & {
   addActivityKcal: boolean;
+  brushGoalSec: number;
+  brushPerDay: number;
   hotDayBonus: boolean;
   sleepGoalMin: number;
   sleepLatencyMin: number;
@@ -31,6 +33,8 @@ const DEFAULT_PROFILE: ProfileValues = {
   activity: ActivityLevel.MODERATE,
   addActivityKcal: true,
   birthYear: null,
+  brushGoalSec: 120,
+  brushPerDay: 2,
   carbsPct: 45,
   fatPct: 30,
   goal: GoalType.KEEP,
