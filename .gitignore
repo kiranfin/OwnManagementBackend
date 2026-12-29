@@ -7,6 +7,9 @@
 /build/
 /coverage/
 
+# Uploaded installers of the Windows app (DESKTOP_RELEASE_DIR)
+/data/
+
 # Local environment files
 /.env
 /.env.local

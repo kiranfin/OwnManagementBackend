@@ -355,6 +355,16 @@ GET    /api/nutrition/stats?from=&to=
 - **Stats** return per day `{ kcal, goal, waterMl, protein, carbs, fat, inGoal }`, averages and the streak counted back from `to`. A day is in goal between 90 % and 105 % of its budget.
 - **Open Food Facts:** search runs on `search.openfoodfacts.org` (the cgi search needs an account), products on `world.openfoodfacts.org`. Searches are cached for 24 hours, products for 7 days, at most 8 searches and 90 product reads per minute, 9 second timeout. Data is ODbL: the app shows "Daten von Open Food Facts".
 
+## Desktop (updates of the Windows app)
+
+The installers of the Windows app lie in `DESKTOP_RELEASE_DIR` (default `data/desktop`, in production a volume). The newest three are kept, there is no database table.
+
+- `GET /api/desktop/update?current_version=0.31.6` (login): `204` when up to date, else `{ version, notes, pub_date, url, signature }` for the Tauri updater
+- `GET /api/desktop/download/:file` (login): the installer of a release
+- `POST /api/desktop/releases` (`Authorization: Bearer <DESKTOP_RELEASE_TOKEN>`): multipart with `file` (at most 100 MB), `version`, `signature` and optional `notes`. A release of the same version is replaced. `503` while no token is set
+
+The reverse proxy has to take request bodies of that size (nginx: `client_max_body_size 100m;`). The app only installs a file with a valid signature of the updater key, the backend does not check it.
+
 ## Transit
 
 ```http
