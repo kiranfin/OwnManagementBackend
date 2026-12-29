@@ -57,6 +57,8 @@ DELETE /api/auth/me/avatar
 GET /api/users/:id/avatar
 ```
 
+**Several devices.** Register and login start a session (`UserSession`, one per signed in device) and both tokens carry its id (`sid`). `POST /api/auth/refresh` replaces the refresh token of that session only and a used token is refused, `POST /api/auth/logout` ends only the session of the access token. Expired sessions of the user are removed on login. A refresh token from before sessions (stored in `User.refreshTokenHash`) is accepted once and becomes a session, so nobody is signed out by the update. Run `npm run prisma:deploy` for the migration `20261228230000_user_sessions`.
+
 `PATCH /api/auth/me` sets the display name (`{ "displayName": "Lea" }`, 1 to 40 characters), which the other household member sees, and `pushSharedEnabled` (`true` by default) for push messages about the other member's changes. Both fields are optional, the response is the user with both.
 
 **Profile picture.** `POST /api/auth/me/avatar` takes a multipart upload (field `file`, JPEG, PNG or WebP, up to 2 MB; the app sends a 256 px square JPEG) and answers the user. `DELETE /api/auth/me/avatar` removes it and answers the user. The user, every `PersonRef` (todo, routine, market entries) and the household members carry `avatarUrl` (`/api/users/<id>/avatar?v=<ms>`, the query changes with every new picture so clients reload). `GET /api/users/:id/avatar` answers the bytes with `Cache-Control: private, max-age=86400` for the user and for members of the same household, 404 for everyone else and for users without a picture (the same answer, so it does not reveal who has one). The bytes live in `UserAvatar` (one row per user, deleted with the user); run `npm run prisma:deploy` for the migration `20261220090000_user_avatar`.
@@ -352,6 +354,16 @@ GET    /api/nutrition/stats?from=&to=
 - **Brushing**: one `BrushingSession` per brushing, `day` comes from the app (before 05:00 counts for the day before). `GET /brushing` lists `{ id, clientId, day, startedAt, durationSec, source, highPressureSec, lowPressureSec, avgPressureMn, maxPressureMn, mode, batteryEnd }` of a range (both bounds required, at most 400 days, oldest first), without deleted ones. `source` is `BRUSH` (read from the toothbrush by the app) or `MANUAL` (pressure values null). `POST /brushing` answers `{ session, replacedId }`: a known `clientId` only takes over a longer duration with its pressure values (the brush can report a session again after it went on), and `session` is null when the user deleted it before. A new session of the brush deletes the closest typed entry that starts within 15 minutes of it and names it in `replacedId` (`brushing/brushing-merge.ts`). `DELETE /brushing/:id` only sets `deletedAt`, so the brush cannot bring the session back. The profile has `brushGoalSec` (default 120) and `brushPerDay` (default 2).
 - **Stats** return per day `{ kcal, goal, waterMl, protein, carbs, fat, inGoal }`, averages and the streak counted back from `to`. A day is in goal between 90 % and 105 % of its budget.
 - **Open Food Facts:** search runs on `search.openfoodfacts.org` (the cgi search needs an account), products on `world.openfoodfacts.org`. Searches are cached for 24 hours, products for 7 days, at most 8 searches and 90 product reads per minute, 9 second timeout. Data is ODbL: the app shows "Daten von Open Food Facts".
+
+## Desktop (updates of the Windows app)
+
+The installers of the Windows app lie in `DESKTOP_RELEASE_DIR` (default `data/desktop`, in production a volume). The newest three are kept, there is no database table.
+
+- `GET /api/desktop/update?current_version=0.31.6` (login): `204` when up to date, else `{ version, notes, pub_date, url, signature }` for the Tauri updater
+- `GET /api/desktop/download/:file` (login): the installer of a release
+- `POST /api/desktop/releases` (`Authorization: Bearer <DESKTOP_RELEASE_TOKEN>`): multipart with `file` (at most 100 MB), `version`, `signature` and optional `notes`. A release of the same version is replaced. `503` while no token is set
+
+The reverse proxy has to take request bodies of that size (nginx: `client_max_body_size 100m;`). The app only installs a file with a valid signature of the updater key, the backend does not check it.
 
 ## Transit
 

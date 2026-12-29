@@ -35,7 +35,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post("logout")
   logout(@CurrentUser() user: AuthenticatedUser) {
-    return this.authService.logout(user.id);
+    return this.authService.logout(user);
   }
 
   @UseGuards(JwtAuthGuard)
