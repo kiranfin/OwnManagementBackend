@@ -1,11 +1,17 @@
 import { isValidTimeZone } from "../common/zoned-time";
 
 const DEFAULT_TIME_ZONE = "Europe/Berlin";
+const DEFAULT_DESKTOP_RELEASE_DIR = "data/desktop";
+const RELEASE_TOKEN_MIN_LENGTH = 32;
 
 type EnvInput = Record<string, string | undefined>;
 
 export type AppEnv = {
   DATABASE_URL: string;
+  /** Folder of the installers of the Windows app. Default `data/desktop`, a volume in Docker. */
+  DESKTOP_RELEASE_DIR: string;
+  /** Lets GitHub upload a new installer. Without it uploads are refused. */
+  DESKTOP_RELEASE_TOKEN?: string;
   JWT_ACCESS_EXPIRES_IN: string;
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_EXPIRES_IN: string;
@@ -56,9 +62,17 @@ export function validateEnv(config: EnvInput): AppEnv {
     throw new Error("APP_TIME_ZONE must be an IANA time zone like Europe/Berlin");
   }
 
+  const releaseToken = config.DESKTOP_RELEASE_TOKEN?.trim() || undefined;
+
+  if (releaseToken !== undefined && releaseToken.length < RELEASE_TOKEN_MIN_LENGTH) {
+    throw new Error(`DESKTOP_RELEASE_TOKEN must have at least ${RELEASE_TOKEN_MIN_LENGTH} characters`);
+  }
+
   return {
     APP_TIME_ZONE: appTimeZone,
     DATABASE_URL: config.DATABASE_URL,
+    DESKTOP_RELEASE_DIR: config.DESKTOP_RELEASE_DIR?.trim() || DEFAULT_DESKTOP_RELEASE_DIR,
+    DESKTOP_RELEASE_TOKEN: releaseToken,
     JWT_ACCESS_EXPIRES_IN: config.JWT_ACCESS_EXPIRES_IN ?? "15m",
     JWT_ACCESS_SECRET: config.JWT_ACCESS_SECRET,
     JWT_REFRESH_EXPIRES_IN: config.JWT_REFRESH_EXPIRES_IN ?? "7d",
