@@ -2,7 +2,8 @@ import { INestApplication } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import request from "supertest";
 import { PrismaService } from "../src/prisma/prisma.service";
-import { EnrollRateLimit } from "../src/server/enroll-rate-limit";
+import { IpRateLimit } from "../src/common/ip-rate-limit";
+import { ServerModule } from "../src/server/server.module";
 import { bearer, createTestApp, registerUser, TestUser } from "./test-app";
 
 const agentReport = (stats: object) => ({ checks: [], info: { cpuCount: 4, hostname: "e2e-host", os: "Debian" }, stats, version: "1.0.0" });
@@ -35,7 +36,7 @@ describe("Server module (e2e)", () => {
     app = await createTestApp();
     // Every request comes from loopback, so the per IP limit on the public agent routes would stop the tests that
     // enroll many servers. The limit itself has its own unit test.
-    jest.spyOn(app.get(EnrollRateLimit), "consume").mockImplementation(() => undefined);
+    jest.spyOn(app.select(ServerModule).get(IpRateLimit, { strict: true }), "consume").mockImplementation(() => undefined);
     user = await registerUser(app);
   });
 

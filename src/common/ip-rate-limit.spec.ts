@@ -1,6 +1,6 @@
-import { EnrollRateLimit } from "./enroll-rate-limit";
+import { IpRateLimit } from "./ip-rate-limit";
 
-describe("EnrollRateLimit", () => {
+describe("IpRateLimit", () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date("2026-12-17T12:00:00Z"));
   });
@@ -10,7 +10,7 @@ describe("EnrollRateLimit", () => {
   });
 
   it("allows 20 tries and refuses the 21st", () => {
-    const limit = new EnrollRateLimit();
+    const limit = new IpRateLimit();
 
     for (let index = 0; index < 20; index += 1) limit.consume("1.1.1.1");
 
@@ -18,7 +18,7 @@ describe("EnrollRateLimit", () => {
   });
 
   it("counts every address on its own", () => {
-    const limit = new EnrollRateLimit();
+    const limit = new IpRateLimit();
 
     for (let index = 0; index < 20; index += 1) limit.consume("1.1.1.1");
 
@@ -26,7 +26,7 @@ describe("EnrollRateLimit", () => {
   });
 
   it("starts a new window after ten minutes", () => {
-    const limit = new EnrollRateLimit();
+    const limit = new IpRateLimit();
 
     for (let index = 0; index < 20; index += 1) limit.consume("1.1.1.1");
     expect(() => limit.consume("1.1.1.1")).toThrow();

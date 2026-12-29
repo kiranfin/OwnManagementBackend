@@ -31,7 +31,7 @@ import { compareVersions } from "./release-version";
 const INSTALLER_MAX_BYTES = 100 * 1024 * 1024;
 
 /**
- * Updates of the Windows app. Reading needs a login because the program contains the key of the CoC backend, uploading
+ * Updates of the Windows app. Reading needs a login, uploading
  * needs the release token.
  */
 @Controller("desktop")

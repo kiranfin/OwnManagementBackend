@@ -9,6 +9,8 @@ import { UpdateProfileDto } from "./dto/update-profile.dto";
 import { CurrentUser } from "../common/decorators/current-user.decorator";
 import { JwtAuthGuard } from "../common/guards/jwt-auth.guard";
 import { AuthenticatedUser } from "./types/authenticated-user.type";
+import { LoginRateLimitGuard } from "./login-rate-limit.guard";
+import { RegistrationOpenGuard } from "./registration-open.guard";
 
 @Controller("auth")
 export class AuthController {
@@ -17,11 +19,13 @@ export class AuthController {
     private readonly avatarService: AvatarService
   ) {}
 
+  @UseGuards(RegistrationOpenGuard)
   @Post("register")
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
   }
 
+  @UseGuards(LoginRateLimitGuard)
   @Post("login")
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);

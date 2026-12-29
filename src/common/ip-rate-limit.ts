@@ -6,11 +6,12 @@ const MAX_TRIES_PER_WINDOW = 20;
 const PRUNE_ABOVE = 1000;
 
 /**
- * Public routes (`agent/i/:code`, `agent/enroll`) answer anyone who knows an address, so guessing codes is limited per IP.
- * In memory on purpose: one backend instance, and a restart only gives an attacker a fresh window.
+ * Limits how often one IP may try a public route, so codes and passwords cannot be guessed. Every module that provides
+ * it gets counters of its own. In memory on purpose: one backend instance, and a restart only gives an attacker a fresh
+ * window.
  */
 @Injectable()
-export class EnrollRateLimit {
+export class IpRateLimit {
   private readonly windows = new Map<string, { start: number; tries: number }>();
 
   /** Counts one try and throws 429 from the 21st try within ten minutes. */

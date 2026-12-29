@@ -7,6 +7,13 @@ const RELEASE_TOKEN_MIN_LENGTH = 32;
 type EnvInput = Record<string, string | undefined>;
 
 export type AppEnv = {
+  /** Lets anyone who reaches the server create an account. Off unless `ALLOW_REGISTRATION=true`. */
+  ALLOW_REGISTRATION: boolean;
+  /** CoC Tracker backend the app is served from, with its key. Both missing means the module is not set up. */
+  COC_API_URL?: string;
+  COC_APP_KEY?: string;
+  /** MyTTR Tracker backend behind the Tischtennis module. Missing means the module is not set up. */
+  TT_API_URL?: string;
   DATABASE_URL: string;
   /** Folder of the installers of the Windows app. Default `data/desktop`, a volume in Docker. */
   DESKTOP_RELEASE_DIR: string;
@@ -25,6 +32,17 @@ export type AppEnv = {
   /** Hosts a user may connect as their KiranfinStudy server, comma separated. Empty means nobody can. */
   STUDY_ALLOWED_HOSTS: string;
 };
+
+/** The address of another backend without a trailing slash, or undefined when it is not set. */
+function externalUrl(config: EnvInput, key: "COC_API_URL" | "TT_API_URL"): string | undefined {
+  const url = config[key]?.trim().replace(/\/+$/, "") || undefined;
+
+  if (url !== undefined && !/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(url)) {
+    throw new Error(`${key} must look like https://example.com or https://example.com/prefix`);
+  }
+
+  return url;
+}
 
 export function validateEnv(config: EnvInput): AppEnv {
   const nodeEnv = config.NODE_ENV ?? "development";
@@ -69,6 +87,10 @@ export function validateEnv(config: EnvInput): AppEnv {
   }
 
   return {
+    ALLOW_REGISTRATION: config.ALLOW_REGISTRATION?.trim().toLowerCase() === "true",
+    COC_API_URL: externalUrl(config, "COC_API_URL"),
+    COC_APP_KEY: config.COC_APP_KEY?.trim() || undefined,
+    TT_API_URL: externalUrl(config, "TT_API_URL"),
     APP_TIME_ZONE: appTimeZone,
     DATABASE_URL: config.DATABASE_URL,
     DESKTOP_RELEASE_DIR: config.DESKTOP_RELEASE_DIR?.trim() || DEFAULT_DESKTOP_RELEASE_DIR,

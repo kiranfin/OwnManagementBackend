@@ -21,6 +21,11 @@ export const E2E_RELEASE_DIR = join(tmpdir(), "om-e2e-desktop-releases");
 export const E2E_STUDY_PORT = 4791;
 
 Object.assign(process.env, {
+  // The tests register their own users.
+  ALLOW_REGISTRATION: "true",
+  // Empty values win over a developer's `.env`, so the tests never call a real CoC or Tischtennis backend.
+  COC_API_URL: "",
+  COC_APP_KEY: "",
   DATABASE_URL: E2E_DATABASE_URL,
   DESKTOP_RELEASE_DIR: E2E_RELEASE_DIR,
   DESKTOP_RELEASE_TOKEN: E2E_RELEASE_TOKEN,
@@ -28,5 +33,6 @@ Object.assign(process.env, {
   JWT_REFRESH_SECRET: "e2e-refresh-secret",
   NODE_ENV: "test",
   PUBLIC_BASE_URL: "https://om.e2e.test",
-  STUDY_ALLOWED_HOSTS: `127.0.0.1:${E2E_STUDY_PORT}`
+  STUDY_ALLOWED_HOSTS: `127.0.0.1:${E2E_STUDY_PORT}`,
+  TT_API_URL: ""
 });

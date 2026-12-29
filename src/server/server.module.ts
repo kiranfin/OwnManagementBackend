@@ -6,7 +6,7 @@ import { AgentCommandsService } from "./agent-commands.service";
 import { AgentController } from "./agent.controller";
 import { AgentIngestService } from "./agent-ingest.service";
 import { AgentTokenGuard } from "./agent-token.guard";
-import { EnrollRateLimit } from "./enroll-rate-limit";
+import { IpRateLimit } from "../common/ip-rate-limit";
 import { MonitoredServicesService } from "./monitored-services.service";
 import { ServerChanges } from "./server-changes";
 import { ServerConnectController } from "./server-connect.controller";
@@ -28,7 +28,7 @@ import { ServersService } from "./servers.service";
     AgentCommandsService,
     AgentIngestService,
     AgentTokenGuard,
-    EnrollRateLimit,
+    IpRateLimit,
     MonitoredServicesService,
     ServerChanges,
     ServerConnectService,
