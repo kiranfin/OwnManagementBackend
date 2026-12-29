@@ -5,7 +5,7 @@ describe("parseAddress", () => {
     expect(parseAddress(" 203.0.113.7 ")).toEqual({ kind: "ipv4", normalized: "203.0.113.7" });
     expect(parseAddress("2001:DB8::1")).toEqual({ kind: "ipv6", normalized: "2001:db8::1" });
     expect(parseAddress("[2001:db8::1]")).toEqual({ kind: "ipv6", normalized: "2001:db8::1" });
-    expect(parseAddress("KiranFin.DuckDNS.org")).toEqual({ kind: "hostname", normalized: "kiranfin.duckdns.org" });
+    expect(parseAddress("OM.Example.com")).toEqual({ kind: "hostname", normalized: "om.example.com" });
     expect(parseAddress("raspberrypi")).toEqual({ kind: "hostname", normalized: "raspberrypi" });
     expect(parseAddress("example.com.")).toEqual({ kind: "hostname", normalized: "example.com" });
   });
@@ -50,14 +50,14 @@ describe("checkAddress", () => {
   it("resolves a domain to its IPs once each", async () => {
     const lookup = jest.fn(() => Promise.resolve(["203.0.113.7", "203.0.113.7", "::ffff:203.0.113.8"]));
 
-    await expect(checkAddress("Kiranfin.duckdns.org", lookup)).resolves.toEqual({
+    await expect(checkAddress("Om.example.com", lookup)).resolves.toEqual({
       found: true,
       kind: "hostname",
-      normalized: "kiranfin.duckdns.org",
+      normalized: "om.example.com",
       private: false,
       resolved: ["203.0.113.7", "203.0.113.8"]
     });
-    expect(lookup).toHaveBeenCalledWith("kiranfin.duckdns.org");
+    expect(lookup).toHaveBeenCalledWith("om.example.com");
   });
 
   it("marks a domain that points into a private network, and one that does not resolve", async () => {

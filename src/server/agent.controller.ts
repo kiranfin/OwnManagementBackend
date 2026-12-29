@@ -8,7 +8,7 @@ import { AgentIdentity, AgentTokenGuard, CurrentAgent } from "./agent-token.guar
 import { AgentReportDto } from "./dto/agent.dto";
 import { ConnectProgressDto, EnrollDto } from "./dto/connect.dto";
 import { normalizeConnectCode } from "./connect-code";
-import { EnrollRateLimit } from "./enroll-rate-limit";
+import { IpRateLimit } from "../common/ip-rate-limit";
 import { publicBaseUrl } from "./public-base-url";
 import { EnrollAnswer, ServerConnectService } from "./server-connect.service";
 
@@ -23,7 +23,7 @@ export class AgentController {
     private readonly config: ConfigService,
     private readonly connect: ServerConnectService,
     private readonly ingest: AgentIngestService,
-    private readonly rateLimit: EnrollRateLimit
+    private readonly rateLimit: IpRateLimit
   ) {}
 
   /** Every 15 seconds: stats, check results and answers to commands. The answer is the agent's configuration. */

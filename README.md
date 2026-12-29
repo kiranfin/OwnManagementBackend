@@ -69,6 +69,20 @@ GET /api/users/:id/avatar
 Authorization: Bearer <accessToken>
 ```
 
+`POST /api/auth/register` only works while `ALLOW_REGISTRATION=true`, otherwise it answers 403. Keep it off and switch it on just long enough to create an account. `POST /api/auth/login` allows 20 tries per IP in ten minutes, then 429.
+
+## Clash of Clans and Tischtennis
+
+The app only knows this backend. The two other backends are configured here, so their addresses and the CoC key never end up in the app:
+
+| Variable | Meaning |
+| --- | --- |
+| `COC_API_URL` | Address of the CoC Tracker backend |
+| `COC_APP_KEY` | Its `APP_KEY`, sent as `X-App-Key` |
+| `TT_API_URL` | Address of the MyTTR Tracker backend |
+
+`GET /api/coc/v1/...` (players, clan war, CWL) and `GET /api/tischtennis/...` (club search, teams, schedule) need a login and pass the answer through. A backend that is not set answers 503 with `{ "error": { "code": "notConfigured" } }`. A refused key answers 502, never 401.
+
 ## Categories
 
 ```http
